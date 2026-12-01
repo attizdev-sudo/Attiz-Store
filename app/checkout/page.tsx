@@ -291,7 +291,7 @@ export default function CheckoutPage() {
     }
 
     if (addressForm.addressLine1.trim().length < 10) {
-      setStep1Error('Street Address Line 1 must be at least 10 characters (include house/flat no., street, and area) for Shiprocket courier dispatch.');
+      setStep1Error('Street Address Line 1 must be at least 10 characters (include house/flat no., street, and area) for courier dispatch.');
       return;
     }
 
@@ -840,7 +840,7 @@ export default function CheckoutPage() {
                     )}
                     {addressForm.addressLine1.trim().length >= 10 && (
                       <p className="attiz-mono text-[9px] text-green-700 mt-1 font-bold">
-                        ✓ Valid address length for Shiprocket courier dispatch
+                        ✓ Valid address length for courier dispatch
                       </p>
                     )}
                   </div>

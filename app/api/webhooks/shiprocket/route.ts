@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabase } from '@/lib/db';
 import { mapShiprocketStatusToInternal } from '@/lib/shiprocket';
+import { getShippingSettings } from '@/lib/shipping-settings';
 
 /**
  * POST /api/webhooks/shiprocket
@@ -21,12 +22,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Order identifier missing in webhook payload.' }, { status: 400 });
     }
 
-    // If Shiprocket tracking is disabled, do not let webhooks overwrite manual admin status
-    if (process.env.ENABLE_SHIPROCKET_TRACKING === 'false') {
-      console.log(`ℹ️ [SHIPROCKET WEBHOOK] Webhook update for order ${orderIdentifier} ignored because ENABLE_SHIPROCKET_TRACKING is set to false (manual admin mode active).`);
+    // If Shiprocket tracking is disabled in Admin Shipping Settings, do not overwrite manual admin status
+    const shippingSettings = await getShippingSettings();
+    if (!shippingSettings.shiprocket_tracking_enabled) {
+      console.log(`ℹ️ [SHIPROCKET WEBHOOK] Webhook update for order ${orderIdentifier} ignored because Shiprocket tracking is disabled in Admin Shipping Settings.`);
       return NextResponse.json({
         success: true,
-        message: 'Manual admin mode is active (ENABLE_SHIPROCKET_TRACKING=false). Status update ignored.',
+        message: 'Shiprocket tracking is disabled in Admin Shipping Settings. Status update ignored.',
       });
     }
 

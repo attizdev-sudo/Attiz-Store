@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { supabase } from '@/lib/db';
 import { verifySession } from '@/lib/session';
+import { persistOrderShippingUpdate } from '@/lib/ekart';
 
 type Params = Promise<{ id: string }>;
 
@@ -225,6 +226,8 @@ export async function PUT(request: Request, { params }: { params: Params }) {
     'awb_code',
     'courier_name',
     'tracking_url',
+    'shipping_provider',
+    'ekart_tracking_id',
     'shiprocket_order_id',
     'shiprocket_shipment_id',
     'edd',
@@ -250,10 +253,7 @@ export async function PUT(request: Request, { params }: { params: Params }) {
   if (Object.keys(orderUpdates).length > 0) {
     console.log(`📝 [ORDERS TABLE UPDATE PAYLOAD (Order ID: ${id})]:\n`, JSON.stringify(orderUpdates, null, 2));
 
-    const { error: orderErr } = await supabase
-      .from('orders')
-      .update(orderUpdates)
-      .eq('id', id);
+    const { error: orderErr } = await persistOrderShippingUpdate(supabase, id, orderUpdates);
 
     if (orderErr) {
       return NextResponse.json({ error: orderErr.message }, { status: 400 });

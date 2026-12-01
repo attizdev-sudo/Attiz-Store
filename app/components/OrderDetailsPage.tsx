@@ -511,7 +511,12 @@ export default function OrderDetailsPage({ orderId: propOrderId }: OrderDetailsP
                     )}
                     {isAdmin && (
                       <a
-                        href={order.tracking_url || `https://shiprocket.co/tracking/${order.awb_code}`}
+                        href={
+                          order.tracking_url ||
+                          (order.shipping_provider === 'ekart' || order.ekart_tracking_id || String(order.courier_name || '').toUpperCase().includes('EKART')
+                            ? `https://app.elite.ekartlogistics.in/track/${order.ekart_tracking_id || order.awb_code}`
+                            : `https://shiprocket.co/tracking/${order.awb_code}`)
+                        }
                         target="_blank"
                         rel="noopener noreferrer"
                         className="py-1.5 px-3 bg-[#E63B2E] text-white hover:bg-black transition-colors font-bold flex items-center gap-1.5 text-[10px] sm:text-[11px] shadow-sm cursor-pointer"

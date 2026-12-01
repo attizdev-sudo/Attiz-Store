@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { supabase } from '@/lib/db';
 import { validateSession } from '@/lib/auth/session';
-import { createShiprocketOrder } from '@/lib/shiprocket';
+import { dispatchOrderToShippingProvider } from '@/lib/ekart';
 
 interface CheckoutBody {
   userId: string;
@@ -314,11 +314,15 @@ export async function POST(request: Request) {
     console.warn('Payment record insert warning:', err);
   }
 
-  // 6. AUTOMATIC SHIPROCKET ORDER CREATION (Builds & logs payload; skips HTTP dispatch if ENABLE_SHIPROCKET=false)
-  let shiprocketResult: any = null;
+  // 6. AUTO-DISPATCH (Controlled by Admin → Shipping & Tracking settings; defaults to 'manual' = no shipment created)
+  let shippingDispatchResult: { provider: string; ekart: any; shiprocket: any } = {
+    provider: 'none',
+    ekart: null,
+    shiprocket: null,
+  };
 
   try {
-    const srRes = await createShiprocketOrder({
+    shippingDispatchResult = await dispatchOrderToShippingProvider(supabase, {
       orderId,
       orderNumber: orderData.order_number || orderId,
       orderDate: new Date().toISOString(),
@@ -334,6 +338,7 @@ export async function POST(request: Request) {
       paymentMethod,
       subtotal: finalSubtotal,
       totalPrice,
+      taxAmount: finalTax,
       items: finalOrderItems.map((oi) => ({
         title: oi.product_title,
         sku: oi.sku || undefined,
@@ -341,23 +346,11 @@ export async function POST(request: Request) {
         price: oi.unit_price,
         discount: oi.discount,
         gst_rate: oi.gst_rate,
+        gst_amount: oi.gst_amount,
       })),
     });
-
-    if (srRes.success) {
-      shiprocketResult = srRes;
-      const srUpdates: Record<string, any> = {
-        shiprocket_order_id: srRes.shiprocket_order_id,
-        shiprocket_shipment_id: srRes.shiprocket_shipment_id,
-      };
-      if (srRes.awb_code) srUpdates.awb_code = srRes.awb_code;
-
-      await supabase.from('orders').update(srUpdates).eq('id', orderId);
-    } else if (srRes.disabled) {
-      shiprocketResult = srRes;
-    }
-  } catch (srErr) {
-    console.error('Shiprocket auto-order creation error (non-fatal):', srErr);
+  } catch (shipErr) {
+    console.error('Shipping auto-dispatch error (non-fatal):', shipErr);
   }
 
   return NextResponse.json(
@@ -366,7 +359,7 @@ export async function POST(request: Request) {
       message: 'Order placed successfully!',
       orderNumber: orderData.order_number,
       orderId,
-      shiprocket: shiprocketResult,
+      shippingProvider: shippingDispatchResult.provider,
     },
     { status: 201 }
   );
