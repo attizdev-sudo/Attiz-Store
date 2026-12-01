@@ -3,6 +3,8 @@
  * Handles authentication, custom order creation, tracking, and cancellation.
  */
 
+import { getShippingSettings } from '@/lib/shipping-settings';
+
 const SHIPROCKET_API_BASE = 'https://apiv2.shiprocket.in/v1/external';
 
 interface ShiprocketAuthResponse {
@@ -60,6 +62,7 @@ export interface CreateOrderParams {
   breadth?: number;
   height?: number;
   weight?: number;
+  force?: boolean;
 }
 
 export interface CategoryDimensions {
@@ -306,14 +309,17 @@ export async function createShiprocketOrder(params: CreateOrderParams) {
 
   console.log('🚀 [SHIPROCKET ORDER CREATION PAYLOAD]:\n', JSON.stringify(payload, null, 2));
 
-  if (process.env.ENABLE_SHIPROCKET === 'false') {
-    console.log('ℹ️ [SHIPROCKET] API dispatch skipped because ENABLE_SHIPROCKET is set to false.');
-    return {
-      success: false,
-      disabled: true,
-      error: 'Shiprocket order creation is currently disabled in development mode.',
-      payload,
-    };
+  if (!params.force) {
+    const settings = await getShippingSettings();
+    if (!settings.shiprocket_api_enabled) {
+      console.log('ℹ️ [SHIPROCKET] API dispatch skipped because Shiprocket API is disabled in Admin Shipping Settings.');
+      return {
+        success: false,
+        disabled: true,
+        error: 'Shiprocket order creation is currently disabled in Admin Shipping Settings.',
+        payload,
+      };
+    }
   }
 
   const token = await getShiprocketToken();
@@ -444,13 +450,14 @@ export async function trackShiprocketOrder(params: {
   awbCode?: string;
   orderNumber?: string;
 }): Promise<ShiprocketTrackingResult> {
-  // Check if live tracking from Shiprocket API is disabled (e.g. for manual admin status updates)
-  if (process.env.ENABLE_SHIPROCKET_TRACKING === 'false') {
-    console.log('ℹ️ [SHIPROCKET] Tracking API call skipped because ENABLE_SHIPROCKET_TRACKING is set to false.');
+  // Check if live tracking from Shiprocket API is disabled in Admin Shipping Settings
+  const settings = await getShippingSettings();
+  if (!settings.shiprocket_tracking_enabled) {
+    console.log('ℹ️ [SHIPROCKET] Tracking API call skipped because Shiprocket live tracking is disabled in Admin Shipping Settings.');
     return {
       success: false,
       disabled: true,
-      error: 'Shiprocket live tracking is temporarily disabled. Status is updated manually by admin.',
+      error: 'Shiprocket live tracking is disabled in Admin Shipping Settings. Status is updated manually by admin.',
     };
   }
 

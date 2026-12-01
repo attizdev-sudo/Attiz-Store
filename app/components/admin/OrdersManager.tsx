@@ -27,6 +27,7 @@ import {
   CreditCard,
   Banknote,
   RotateCw,
+  Check,
 } from 'lucide-react';
 
 const ORDER_STATUSES = [
@@ -58,6 +59,19 @@ export default function OrdersManager({
 
   useEffect(() => {
     fetchOrders();
+    fetch('/api/admin/shipping-settings', { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.settings) {
+          setShippingFlags({
+            ekart_api_enabled: Boolean(data.settings.ekart_api_enabled),
+            shiprocket_api_enabled: Boolean(data.settings.shiprocket_api_enabled),
+          });
+        }
+      })
+      .catch(() => {
+        /* ignore */
+      });
   }, []);
 
   // Search & Filter State
@@ -68,6 +82,11 @@ export default function OrdersManager({
   // Inline updating state
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [pushingOrderId, setPushingOrderId] = useState<string | null>(null);
+  const [pushingEkartOrderId, setPushingEkartOrderId] = useState<string | null>(null);
+  const [shippingFlags, setShippingFlags] = useState({
+    ekart_api_enabled: false,
+    shiprocket_api_enabled: false,
+  });
 
   // Quick View Drawer State
   const [viewingOrder, setViewingOrder] = useState<Order | null>(null);
@@ -111,6 +130,35 @@ export default function OrdersManager({
     }
   };
 
+  const handlePushToEkart = async (orderId: string) => {
+    const confirmed = window.confirm(
+      'This will immediately book a paid shipment on Ekart and deduct shipping charges from your Ekart wallet. Continue?'
+    );
+    if (!confirmed) return;
+
+    setErrorMsg('');
+    setSuccessMsg('');
+    setPushingEkartOrderId(orderId);
+    try {
+      const res = await fetch('/api/admin/ekart/push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ orderId }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSuccessMsg(`Order successfully pushed to Ekart! (Tracking ID: ${data.ekart?.tracking_id || 'Done'})`);
+        if (refreshData) await refreshData();
+      } else {
+        setErrorMsg(data.error || 'Failed to push order to Ekart.');
+      }
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Network error pushing to Ekart.');
+    } finally {
+      setPushingEkartOrderId(null);
+    }
+  };
+
   // Edit Modal State
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
   const [editForm, setEditForm] = useState<{
@@ -124,6 +172,11 @@ export default function OrdersManager({
     shipping_state: string;
     shipping_postal_code: string;
     shipping_country: string;
+    shipping_provider: string;
+    ekart_tracking_id: string;
+    awb_code: string;
+    courier_name: string;
+    tracking_url: string;
     discount: number;
     shipping_charge: number;
     items: Array<{
@@ -223,6 +276,11 @@ export default function OrdersManager({
       shipping_state: order.shipping_state || '',
       shipping_postal_code: order.shipping_postal_code || '',
       shipping_country: order.shipping_country || 'India',
+      shipping_provider: order.shipping_provider || (order.ekart_tracking_id ? 'ekart' : order.shiprocket_order_id ? 'shiprocket' : ''),
+      ekart_tracking_id: order.ekart_tracking_id || '',
+      awb_code: order.awb_code || '',
+      courier_name: order.courier_name || '',
+      tracking_url: order.tracking_url || '',
       discount: Number(order.discount) || 0,
       shipping_charge: Number(order.shipping_charge) || 0,
       items: (order.items || []).map((item) => ({
@@ -263,6 +321,14 @@ export default function OrdersManager({
     setIsSaving(true);
 
     try {
+      const cleanEkartId = editForm.ekart_tracking_id.trim();
+      const cleanAwb = editForm.awb_code.trim();
+      const resolvedTrackingUrl =
+        editForm.tracking_url.trim() ||
+        (editForm.shipping_provider === 'ekart' && (cleanEkartId || cleanAwb)
+          ? `https://app.elite.ekartlogistics.in/track/${encodeURIComponent(cleanEkartId || cleanAwb)}`
+          : '');
+
       const payload = {
         status: editForm.status,
         payment_status: editForm.payment_status,
@@ -274,6 +340,11 @@ export default function OrdersManager({
         shipping_state: editForm.shipping_state,
         shipping_postal_code: editForm.shipping_postal_code,
         shipping_country: editForm.shipping_country,
+        shipping_provider: editForm.shipping_provider || null,
+        ekart_tracking_id: cleanEkartId || null,
+        awb_code: cleanAwb || cleanEkartId || null,
+        courier_name: editForm.courier_name.trim() || (editForm.shipping_provider === 'ekart' ? 'EKART' : null),
+        tracking_url: resolvedTrackingUrl || null,
         items: editForm.items,
         subtotal: editCalculatedSubtotal,
         discount: Number(editForm.discount) || 0,
@@ -530,19 +601,47 @@ export default function OrdersManager({
                     </button>
 
                     {/* Action Buttons */}
-                    <button
-                      onClick={() => handlePushToShiprocket(order.id)}
-                      disabled={pushingOrderId === order.id}
-                      className="px-2.5 py-1 bg-black text-[#FFCB05] hover:bg-[#E63B2E] hover:text-white transition-colors border border-black text-[10px] font-extrabold uppercase flex items-center space-x-1 cursor-pointer disabled:opacity-50"
-                      title="Push order to Shiprocket"
-                    >
-                      {pushingOrderId === order.id ? (
-                        <div className="w-3 h-3 border-2 border-[#FFCB05] border-t-transparent rounded-full animate-spin" />
+                    {shippingFlags.ekart_api_enabled && (
+                      order.ekart_tracking_id || (order.shipping_provider === 'ekart' && order.awb_code) ? (
+                        <span
+                          className="px-2.5 py-1 bg-emerald-100 text-emerald-900 border border-black text-[10px] font-extrabold uppercase flex items-center space-x-1"
+                          title={`Ekart Tracking ID: ${order.ekart_tracking_id || order.awb_code}`}
+                        >
+                          <Check className="w-3 h-3" />
+                          <span>Ekart Booked</span>
+                        </span>
                       ) : (
-                        <Truck className="w-3 h-3" />
-                      )}
-                      <span>{order.shiprocket_order_id ? 'Re-Sync Shiprocket' : 'Shiprocket'}</span>
-                    </button>
+                        <button
+                          onClick={() => handlePushToEkart(order.id)}
+                          disabled={pushingEkartOrderId === order.id}
+                          className="px-2.5 py-1 bg-[#FFCB05] text-black hover:bg-[#E63B2E] hover:text-white transition-colors border border-black text-[10px] font-extrabold uppercase flex items-center space-x-1 cursor-pointer disabled:opacity-50"
+                          title="Ship via Ekart (books shipment & deducts wallet charges)"
+                        >
+                          {pushingEkartOrderId === order.id ? (
+                            <div className="w-3 h-3 border-2 border-black border-t-transparent rounded-full animate-spin" />
+                          ) : (
+                            <Truck className="w-3 h-3" />
+                          )}
+                          <span>Ship via Ekart</span>
+                        </button>
+                      )
+                    )}
+
+                    {shippingFlags.shiprocket_api_enabled && (
+                      <button
+                        onClick={() => handlePushToShiprocket(order.id)}
+                        disabled={pushingOrderId === order.id}
+                        className="px-2.5 py-1 bg-black text-[#FFCB05] hover:bg-[#E63B2E] hover:text-white transition-colors border border-black text-[10px] font-extrabold uppercase flex items-center space-x-1 cursor-pointer disabled:opacity-50"
+                        title="Push draft order to Shiprocket"
+                      >
+                        {pushingOrderId === order.id ? (
+                          <div className="w-3 h-3 border-2 border-[#FFCB05] border-t-transparent rounded-full animate-spin" />
+                        ) : (
+                          <Truck className="w-3 h-3" />
+                        )}
+                        <span>{order.shiprocket_order_id ? 'Re-Sync Shiprocket' : 'Shiprocket'}</span>
+                      </button>
+                    )}
 
                     <button
                       onClick={() => openEditModal(order)}
@@ -629,14 +728,23 @@ export default function OrdersManager({
                   </div>
                 </div>
 
-                {/* Shiprocket Metadata Info Bar (If synced) */}
-                {(order.shiprocket_order_id || order.awb_code) && (
+                {/* Logistics Metadata Info Bar (If synced to Ekart or Shiprocket) */}
+                {(order.ekart_tracking_id || order.shiprocket_order_id || order.awb_code) && (
                   <div className="px-4 py-2 bg-[#FFCB05]/15 border-t border-black/10 text-[10px] attiz-mono flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center space-x-2">
-                      <span className="font-extrabold text-black uppercase">🚀 Shiprocket Order ID:</span>
-                      <span className="font-extrabold text-[#E63B2E]">{order.shiprocket_order_id || 'N/A'}</span>
-                      {order.shiprocket_shipment_id && (
-                        <span className="text-black/60">(Shipment #{order.shiprocket_shipment_id})</span>
+                    <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+                      {(order.ekart_tracking_id || order.shipping_provider === 'ekart') ? (
+                        <>
+                          <span className="font-extrabold text-black uppercase">📦 Ekart Tracking ID:</span>
+                          <span className="font-extrabold text-[#E63B2E]">{order.ekart_tracking_id || order.awb_code || 'N/A'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <span className="font-extrabold text-black uppercase">🚀 Shiprocket Order ID:</span>
+                          <span className="font-extrabold text-[#E63B2E]">{order.shiprocket_order_id || 'N/A'}</span>
+                          {order.shiprocket_shipment_id && (
+                            <span className="text-black/60">(Shipment #{order.shiprocket_shipment_id})</span>
+                          )}
+                        </>
                       )}
                     </div>
                     {order.awb_code && (
@@ -845,6 +953,11 @@ export default function OrdersManager({
                               <ExternalLink className="w-2.5 h-2.5" />
                             </a>
                           )}
+                        </div>
+                      )}
+                      {viewingOrder.ekart_tracking_id && (
+                        <div className="text-black/60 text-[10px]">
+                          Ekart Tracking ID: {viewingOrder.ekart_tracking_id}
                         </div>
                       )}
                       {viewingOrder.shiprocket_order_id && (
@@ -1318,6 +1431,81 @@ export default function OrdersManager({
                       </span>
                     </div>
                   </div>
+                </div>
+              </div>
+
+              {/* Manual Logistics & Tracking Assignment (for Ekart Admin Portal / Shiprocket) */}
+              <div className="bg-[#FAF8F5] border border-black/20 p-4 space-y-3">
+                <h4 className="attiz-display text-sm uppercase text-black border-b border-black/10 pb-1">
+                  Logistics &amp; Tracking (Optional Manual Entry)
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-bold text-black/80 uppercase mb-1">
+                      Shipping Provider
+                    </label>
+                    <select
+                      value={editForm.shipping_provider}
+                      onChange={(e) => setEditForm({ ...editForm, shipping_provider: e.target.value })}
+                      className="w-full border border-black/30 p-2 font-bold bg-white text-black uppercase focus:border-black focus:outline-none cursor-pointer"
+                    >
+                      <option value="">Not Assigned</option>
+                      <option value="ekart">Ekart</option>
+                      <option value="shiprocket">Shiprocket</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-black/80 uppercase mb-1">
+                      Ekart Tracking ID
+                    </label>
+                    <input
+                      type="text"
+                      value={editForm.ekart_tracking_id}
+                      onChange={(e) => setEditForm({ ...editForm, ekart_tracking_id: e.target.value })}
+                      placeholder="e.g. LUAC0001885806"
+                      className="w-full border border-black/30 p-2 font-bold text-black focus:border-black focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-black/80 uppercase mb-1">
+                      AWB / Waybill Code
+                    </label>
+                    <input
+                      type="text"
+                      value={editForm.awb_code}
+                      onChange={(e) => setEditForm({ ...editForm, awb_code: e.target.value })}
+                      placeholder="Waybill number"
+                      className="w-full border border-black/30 p-2 font-bold text-black focus:border-black focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-bold text-black/80 uppercase mb-1">
+                      Courier Name
+                    </label>
+                    <input
+                      type="text"
+                      value={editForm.courier_name}
+                      onChange={(e) => setEditForm({ ...editForm, courier_name: e.target.value })}
+                      placeholder="e.g. EKART"
+                      className="w-full border border-black/30 p-2 font-bold text-black uppercase focus:border-black focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold text-black/80 uppercase mb-1">
+                    Tracking URL (Optional — auto-filled for Ekart if blank)
+                  </label>
+                  <input
+                    type="text"
+                    value={editForm.tracking_url}
+                    onChange={(e) => setEditForm({ ...editForm, tracking_url: e.target.value })}
+                    placeholder="https://app.elite.ekartlogistics.in/track/..."
+                    className="w-full border border-black/30 p-2 font-bold text-black focus:border-black focus:outline-none"
+                  />
                 </div>
               </div>
 

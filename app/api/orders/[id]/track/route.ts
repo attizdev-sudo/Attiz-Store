@@ -3,13 +3,24 @@ import { cookies } from 'next/headers';
 import { supabase } from '@/lib/db';
 import { verifySession } from '@/lib/session';
 import { trackShiprocketOrder } from '@/lib/shiprocket';
+import { trackEkartShipment, persistOrderShippingUpdate } from '@/lib/ekart';
+import { getShippingSettings } from '@/lib/shipping-settings';
 
 type Params = Promise<{ id: string }>;
 
+function isEkartOrder(order: any): boolean {
+  if (order.shipping_provider === 'ekart') return true;
+  if (order.shipping_provider === 'shiprocket') return false;
+  if (order.ekart_tracking_id) return true;
+  if (String(order.tracking_url || '').toLowerCase().includes('ekartlogistics')) return true;
+  if (String(order.courier_name || '').toUpperCase().includes('EKART')) return true;
+  return false;
+}
+
 /**
  * GET /api/orders/[id]/track
- * Fetches real-time tracking data from Shiprocket,
- * automatically updates status/AWB/courier in Supabase,
+ * Fetches real-time tracking data from Ekart or Shiprocket depending on the order's shipping provider,
+ * automatically syncs status/AWB/courier/EDD in Supabase,
  * and returns refreshed order + live tracking activity checkpoints.
  */
 export async function GET(_: Request, { params }: { params: Params }) {
@@ -27,10 +38,10 @@ export async function GET(_: Request, { params }: { params: Params }) {
 
     const { id } = await params;
 
-    // 1. Fetch only tracking identifiers from Supabase (fast, no heavy joins)
+    // Fetch order row (using * so it works seamlessly before/after schema additions)
     const { data: order, error } = await supabase
       .from('orders')
-      .select('id, user_id, status, shiprocket_order_id, shiprocket_shipment_id, awb_code, courier_name, tracking_url, edd, payment_status')
+      .select('*')
       .eq('id', id)
       .single();
 
@@ -42,10 +53,88 @@ export async function GET(_: Request, { params }: { params: Params }) {
       return NextResponse.json({ error: 'Forbidden. Access denied.' }, { status: 403 });
     }
 
-    // Check if live tracking from Shiprocket API is temporarily disabled
-    if (process.env.ENABLE_SHIPROCKET_TRACKING === 'false') {
+    const shippingSettings = await getShippingSettings();
+
+    // -------------------------------------------------------------------------
+    // ROUTE A: EKART TRACKING
+    // -------------------------------------------------------------------------
+    if (isEkartOrder(order)) {
+      if (!shippingSettings.ekart_tracking_enabled) {
+        return NextResponse.json({
+          success: true,
+          provider: 'ekart',
+          status: order.status,
+          edd: order.edd || null,
+          courier_name: order.courier_name || null,
+          awb_code: order.awb_code || null,
+          tracking_url: order.tracking_url || null,
+          tracking: {
+            success: true,
+            disabled: true,
+            current_status: order.status,
+            internal_status: order.status,
+            courier_name: order.courier_name || null,
+            awb_code: order.awb_code || null,
+            tracking_url: order.tracking_url || null,
+            edd: order.edd || null,
+            activities: [],
+            is_manual: true,
+          },
+        });
+      }
+
+      const ekartTrackingId = order.ekart_tracking_id || order.awb_code;
+      const ekartTrackRes = await trackEkartShipment(ekartTrackingId || '');
+
+      if (ekartTrackRes.success && ekartTrackRes.internal_status) {
+        const updates: Record<string, any> = {};
+        let hasChanges = false;
+
+        if (ekartTrackRes.internal_status !== order.status) {
+          updates.status = ekartTrackRes.internal_status;
+          hasChanges = true;
+        }
+        if (ekartTrackRes.courier_name && ekartTrackRes.courier_name !== order.courier_name) {
+          updates.courier_name = ekartTrackRes.courier_name;
+          hasChanges = true;
+        }
+        if (ekartTrackRes.tracking_url && ekartTrackRes.tracking_url !== order.tracking_url) {
+          updates.tracking_url = ekartTrackRes.tracking_url;
+          hasChanges = true;
+        }
+        if (ekartTrackRes.edd && ekartTrackRes.edd !== order.edd) {
+          updates.edd = ekartTrackRes.edd;
+          hasChanges = true;
+        }
+        if (ekartTrackRes.internal_status === 'Delivered' && order.payment_status !== 'Paid') {
+          updates.payment_status = 'Paid';
+          hasChanges = true;
+        }
+
+        if (hasChanges) {
+          await persistOrderShippingUpdate(supabase, id, updates);
+        }
+      }
+
       return NextResponse.json({
         success: true,
+        provider: 'ekart',
+        status: ekartTrackRes.internal_status || order.status,
+        edd: ekartTrackRes.edd || order.edd || null,
+        courier_name: ekartTrackRes.courier_name || order.courier_name || 'EKART',
+        awb_code: order.awb_code || ekartTrackRes.awb_code || null,
+        tracking_url: ekartTrackRes.tracking_url || order.tracking_url || null,
+        tracking: ekartTrackRes,
+      });
+    }
+
+    // -------------------------------------------------------------------------
+    // ROUTE B: SHIPROCKET TRACKING
+    // -------------------------------------------------------------------------
+    if (!shippingSettings.shiprocket_tracking_enabled) {
+      return NextResponse.json({
+        success: true,
+        provider: 'shiprocket',
         status: order.status,
         edd: order.edd || null,
         courier_name: order.courier_name || null,
@@ -66,7 +155,6 @@ export async function GET(_: Request, { params }: { params: Params }) {
       });
     }
 
-    // 2. Fetch live tracking info from Shiprocket
     const trackingRes = await trackShiprocketOrder({
       orderId: order.shiprocket_order_id || undefined,
       shipmentId: order.shiprocket_shipment_id || undefined,
@@ -74,7 +162,6 @@ export async function GET(_: Request, { params }: { params: Params }) {
       orderNumber: id,
     });
 
-    // 3. If Shiprocket returned updated status, sync only changed columns to Supabase
     if (trackingRes.success && trackingRes.internal_status) {
       const updates: Record<string, any> = {
         updated_at: new Date().toISOString(),
@@ -113,7 +200,6 @@ export async function GET(_: Request, { params }: { params: Params }) {
           .update(updates)
           .eq('id', id);
 
-        // Fallback if edd column not present in schema
         if (updateErr && updates.edd && updateErr.message?.includes('edd')) {
           const { edd: _omitted, ...safeUpdates } = updates;
           await supabase.from('orders').update(safeUpdates).eq('id', id);
@@ -121,9 +207,9 @@ export async function GET(_: Request, { params }: { params: Params }) {
       }
     }
 
-    // Return only the tracking data
     return NextResponse.json({
       success: true,
+      provider: 'shiprocket',
       status: trackingRes.internal_status || order.status,
       edd: trackingRes.edd || order.edd || null,
       courier_name: trackingRes.courier_name || order.courier_name || null,

@@ -116,6 +116,8 @@ export interface Order {
   awb_code?: string;
   courier_name?: string;
   tracking_url?: string;
+  shipping_provider?: 'ekart' | 'shiprocket' | string | null;
+  ekart_tracking_id?: string | null;
   shiprocket_order_id?: number | string;
   shiprocket_shipment_id?: number | string;
   edd?: string | null;
@@ -196,5 +198,18 @@ export interface LookbookSettings {
   limit_count?: number;
   updated_at?: string;
 }
+
+export type AutoDispatchProvider = 'manual' | 'ekart' | 'shiprocket';
+
+export interface ShippingSettings {
+  id?: string;
+  auto_dispatch_provider: AutoDispatchProvider;
+  ekart_api_enabled: boolean;
+  ekart_tracking_enabled: boolean;
+  shiprocket_api_enabled: boolean;
+  shiprocket_tracking_enabled: boolean;
+  updated_at?: string;
+}
+
 
 

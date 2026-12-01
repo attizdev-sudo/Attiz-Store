@@ -3,12 +3,24 @@ import { cookies } from 'next/headers';
 import { supabase } from '@/lib/db';
 import { validateSession } from '@/lib/auth/session';
 import { createShiprocketOrder } from '@/lib/shiprocket';
+import { persistOrderShippingUpdate } from '@/lib/ekart';
+import { getShippingSettings } from '@/lib/shipping-settings';
 
 /**
  * POST /api/admin/shiprocket/push
  * Admin endpoint to manually push an existing order to Shiprocket.
  */
 export async function POST(request: Request) {
+  const settings = await getShippingSettings();
+  if (!settings.shiprocket_api_enabled) {
+    return NextResponse.json(
+      {
+        error:
+          'Shiprocket order push is disabled in Admin → Shipping & Tracking. Enable "Allow Shiprocket Order Push" there to use this action.',
+      },
+      { status: 403 }
+    );
+  }
   const cookieStore = await cookies();
   const sessionCookie = cookieStore.get('attiz_session')?.value;
   if (!sessionCookie) {
@@ -96,6 +108,7 @@ export async function POST(request: Request) {
     subtotal: Number(order.subtotal || order.total_price) || 0,
     totalPrice: Number(order.total_price) || 0,
     items,
+    force: true,
   });
 
   if (!srRes.success) {
@@ -104,13 +117,13 @@ export async function POST(request: Request) {
 
   // Update order in Supabase with Shiprocket IDs
   const srUpdates: Record<string, any> = {
+    shipping_provider: 'shiprocket',
     shiprocket_order_id: srRes.shiprocket_order_id,
     shiprocket_shipment_id: srRes.shiprocket_shipment_id,
-    updated_at: new Date().toISOString(),
   };
   if (srRes.awb_code) srUpdates.awb_code = srRes.awb_code;
 
-  await supabase.from('orders').update(srUpdates).eq('id', order.id);
+  await persistOrderShippingUpdate(supabase, order.id, srUpdates);
 
   return NextResponse.json({
     success: true,
