@@ -31,7 +31,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const targetEmail = 'teamattiz.in@gmail.com';
+    const targetEmail = 'support@attiz.in';
     console.log(`⏳ [SENDING EMAIL] Dispatching message via FormSubmit to: ${targetEmail}...`);
 
     const clientReferer = request.headers.get('referer') || 'https://attiz.in';

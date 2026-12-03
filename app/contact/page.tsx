@@ -36,7 +36,7 @@ export default function ContactPage() {
     });
 
     try {
-      const response = await fetch('https://formsubmit.co/ajax/teamattiz.in@gmail.com', {
+      const response = await fetch('https://formsubmit.co/ajax/support@attiz.in', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -69,11 +69,11 @@ export default function ContactPage() {
         responseText.includes('FormSubmit') ||
         responseText.includes('activate')
       ) {
-        console.log('✅ [CLIENT LOG] Email status: SENT SUCCESSFULLY to teamattiz.in@gmail.com', data);
+        console.log('✅ [CLIENT LOG] Email status: SENT SUCCESSFULLY to support@attiz.in', data);
         setIsSent(true);
         setFormData({ name: '', email: '', phone: '', subject: '', message: '', _honey: '' });
       } else {
-        console.error('❌ [CLIENT LOG] Email status: NOT SENT to teamattiz.in@gmail.com', data);
+        console.error('❌ [CLIENT LOG] Email status: NOT SENT to support@attiz.in', data);
         throw new Error(data.message || 'Failed to send message. Please try again.');
       }
     } catch (err: any) {
@@ -124,7 +124,7 @@ export default function ContactPage() {
                 <div className="space-y-3 attiz-body text-xs text-black/75 font-light leading-relaxed">
                   <p>For all inquiries, please reach out to our help desk:</p>
                   <p className="font-semibold text-black">
-                    Email: <a href="mailto:teamattiz.in@gmail.com" className="attiz-mono text-xs font-bold text-[#E63B2E] hover:underline">teamattiz.in@gmail.com</a>
+                    Email: <a href="mailto:support@attiz.in" className="attiz-mono text-xs font-bold text-[#E63B2E] hover:underline">support@attiz.in</a>
                   </p>
                   <div className="pt-2 border-t border-black/5 flex gap-2">
                     <Clock className="w-3.5 h-3.5 mt-0.5 text-black/85 shrink-0" />
@@ -162,7 +162,7 @@ export default function ContactPage() {
                 <div className="space-y-2 attiz-body text-xs text-black/75 font-light leading-relaxed">
                   <p>For wholesale, partnerships, influencer drops, and marketing requests:</p>
                   <p className="font-semibold text-black">
-                    Email: <a href="mailto:teamattiz.in@gmail.com" className="attiz-mono text-xs font-bold text-[#E63B2E] hover:underline">teamattiz.in@gmail.com</a>
+                    Email: <a href="mailto:support@attiz.in" className="attiz-mono text-xs font-bold text-[#E63B2E] hover:underline">support@attiz.in</a>
                   </p>
                 </div>
               </div>
@@ -187,7 +187,7 @@ export default function ContactPage() {
             <div className="lg:col-span-7">
               <div className="relative border-[3px] border-black bg-white shadow-[6px_6px_0_0_#111111] p-8 md:p-10 rotate-[0.5deg]">
                 <h2 className="attiz-display text-3xl font-bold uppercase text-black mb-6">Send Us a Message</h2>
-                
+
                 {isSent ? (
                   <div className="bg-black text-[#FFCB05] border-2 border-black shadow-[4px_4px_0_0_#E63B2E] p-6 text-center flex flex-col items-center justify-center space-y-3">
                     <Check className="w-8 h-8 text-[#FFCB05]" />
@@ -206,7 +206,7 @@ export default function ContactPage() {
                   </div>
                 ) : (
                   <form onSubmit={handleSubmit} className="space-y-5">
-                    
+
                     {/* Honeypot for Bot Prevention */}
                     <input
                       type="text"

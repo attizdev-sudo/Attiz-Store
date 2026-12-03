@@ -248,7 +248,7 @@ const sections = [
         <p className="attiz-body text-sm text-black/90 font-light">For questions regarding these Terms & Conditions, reach out to us:</p>
         <div className="flex items-center gap-3 pt-1">
           <span className="w-2 h-2 border-2 border-black bg-[#FFCB05] rotate-45 shrink-0" />
-          <a href="mailto:teamattiz.in@gmail.com" className="attiz-mono text-[11px] font-bold text-[#E63B2E] hover:text-black tracking-widest uppercase transition-colors">teamattiz.in@gmail.com</a>
+          <a href="mailto:support@attiz.in" className="attiz-mono text-[11px] font-bold text-[#E63B2E] hover:text-black tracking-widest uppercase transition-colors">support@attiz.in</a>
         </div>
       </div>
     ),
@@ -308,9 +308,8 @@ export default function TermsPage() {
               <div
                 key={s.num}
                 id={`section-${s.num}`}
-                className={`border-[3px] border-black bg-white shadow-[4px_4px_0_0_#111111] p-7 hover:shadow-[6px_6px_0_0_#111111] hover:-translate-x-[2px] hover:-translate-y-[2px] transition-all duration-300 ${
-                  idx === 0 ? 'lg:col-span-2' : ''
-                }`}
+                className={`border-[3px] border-black bg-white shadow-[4px_4px_0_0_#111111] p-7 hover:shadow-[6px_6px_0_0_#111111] hover:-translate-x-[2px] hover:-translate-y-[2px] transition-all duration-300 ${idx === 0 ? 'lg:col-span-2' : ''
+                  }`}
               >
                 {/* Section header */}
                 <div className="flex items-start justify-between mb-5">
