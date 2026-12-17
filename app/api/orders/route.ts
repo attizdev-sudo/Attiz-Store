@@ -191,7 +191,7 @@ export async function GET() {
   return NextResponse.json(enrichedOrders);
 }
 
-/** POST /api/orders — place a new order (Secure fallback) */
+/** POST /api/orders — direct order insertion (Admin Only; customers must use /api/checkout or /api/razorpay/verify) */
 export async function POST(request: Request) {
   const cookieStore = await cookies();
   const sessionCookie = cookieStore.get('attiz_session')?.value;
@@ -205,11 +205,14 @@ export async function POST(request: Request) {
   }
   const { user } = sessionData;
 
-  const body = await request.json();
   if (user.role !== 'admin') {
-    body.user_id = user.id;
+    return NextResponse.json(
+      { error: 'Forbidden. Customers must place orders via /api/checkout or /api/razorpay/verify.' },
+      { status: 403 }
+    );
   }
 
+  const body = await request.json();
   const { data, error } = await supabase.from('orders').insert(body).select();
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
   return NextResponse.json(data, { status: 201 });

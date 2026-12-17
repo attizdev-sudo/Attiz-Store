@@ -8,7 +8,18 @@ const APP_URL = () => process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'
 // ──────────────────────────────────────────────────────────────────────────────
 // HTML Email Template — Verification
 // ──────────────────────────────────────────────────────────────────────────────
+function escapeHtml(input: string): string {
+  return String(input || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function buildVerificationEmailHtml(firstName: string, verifyUrl: string): string {
+  const safeFirstName = escapeHtml(firstName || 'there');
+  const safeVerifyUrl = escapeHtml(verifyUrl);
   const year = new Date().getFullYear();
   return `<!DOCTYPE html>
 <html lang="en">
@@ -45,7 +56,7 @@ function buildVerificationEmailHtml(firstName: string, verifyUrl: string): strin
           <tr>
             <td style="padding:40px 32px;">
               <h1 style="font-size:22px;font-weight:900;color:#111111;letter-spacing:0.08em;text-transform:uppercase;margin:0 0 12px 0;border-bottom:3px solid #FFCB05;padding-bottom:12px;">
-                Hey ${firstName}!
+                Hey ${safeFirstName}!
               </h1>
               <p style="font-size:14px;color:#444444;line-height:1.7;margin:16px 0 28px 0;">
                 Thank you for creating an ATTIZ account. Please verify your email address
@@ -56,7 +67,7 @@ function buildVerificationEmailHtml(firstName: string, verifyUrl: string): strin
               <table cellpadding="0" cellspacing="0" style="margin-bottom:28px;">
                 <tr>
                   <td>
-                    <a href="${verifyUrl}"
+                    <a href="${safeVerifyUrl}"
                        style="display:inline-block;background:#111111;color:#FFCB05;font-size:11px;font-weight:800;letter-spacing:0.2em;text-transform:uppercase;text-decoration:none;padding:14px 32px;border:3px solid #111111;box-shadow:4px 4px 0 0 #E63B2E;">
                       VERIFY EMAIL ADDRESS
                     </a>
@@ -76,7 +87,7 @@ function buildVerificationEmailHtml(firstName: string, verifyUrl: string): strin
                 If the button above does not work, copy and paste this URL:
               </p>
               <p style="font-size:10px;color:#E63B2E;word-break:break-all;margin:0;">
-                ${verifyUrl}
+                ${safeVerifyUrl}
               </p>
             </td>
           </tr>

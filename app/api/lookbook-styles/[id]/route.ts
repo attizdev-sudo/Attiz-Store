@@ -1,9 +1,13 @@
 import { NextResponse } from 'next/server';
 import { supabase, deleteUnreferencedImages } from '@/lib/db';
+import { requireAdminUser } from '@/lib/auth/admin';
 
 type Params = Promise<{ id: string }>;
 
-export async function DELETE(_: Request, { params }: { params: Params }) {
+export async function DELETE(request: Request, { params }: { params: Params }) {
+  const auth = await requireAdminUser(request);
+  if (auth.error) return auth.error;
+
   const { id } = await params;
 
   // Fetch lookbook style image URL for cleanup

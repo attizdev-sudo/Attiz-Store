@@ -10,8 +10,28 @@ import { getShippingSettings } from '@/lib/shipping-settings';
  */
 export async function POST(request: Request) {
   try {
+    // Verify Shiprocket webhook secret token (x-api-key) if configured, or fail closed if unset
+    const expectedToken = process.env.SHIPROCKET_WEBHOOK_TOKEN?.trim();
+    if (!expectedToken) {
+      return NextResponse.json(
+        { error: 'Shiprocket webhook token (SHIPROCKET_WEBHOOK_TOKEN) is not configured.' },
+        { status: 403 }
+      );
+    }
+
+    const incomingToken =
+      request.headers.get('x-api-key')?.trim() ||
+      request.headers.get('x-shiprocket-token')?.trim() ||
+      '';
+    if (incomingToken !== expectedToken) {
+      return NextResponse.json({ error: 'Unauthorized webhook request.' }, { status: 401 });
+    }
+
     const payload = await request.json();
-    console.log('📦 [SHIPROCKET WEBHOOK RECEIVED]', JSON.stringify(payload));
+    console.log('📦 [SHIPROCKET WEBHOOK RECEIVED]', {
+      orderIdentifier: payload.order_id || payload.order_number || null,
+      status: payload.current_status || payload.status || null,
+    });
 
     const orderIdentifier = payload.order_id || payload.order_number;
     const rawStatus = payload.current_status_id ?? payload.shipment_status_id ?? payload.status_id ?? payload.current_status ?? payload.status;

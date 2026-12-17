@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { supabase } from '@/lib/db';
 import { hashPassword, createSession, setSessionCookie } from '@/lib/auth/auth';
 import { sendVerificationEmail } from '@/lib/auth/email';
+import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 import crypto from 'crypto';
 
 const signupSchema = z.object({
@@ -17,6 +18,15 @@ const signupSchema = z.object({
 /** POST /api/auth/signup */
 export async function POST(request: Request) {
   try {
+    const ip = getClientIp(request);
+    const rl = checkRateLimit(`signup:${ip}`, 10, 15 * 60 * 1000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `Too many signup attempts. Please try again in ${rl.retryAfterSeconds}s.` },
+        { status: 429 }
+      );
+    }
+
     const body = await request.json();
     const result = signupSchema.safeParse(body);
 
@@ -27,24 +37,29 @@ export async function POST(request: Request) {
     }
 
     const { firstName, lastName, email, phone, password } = result.data;
+    const normalizedEmail = email.toLowerCase().trim();
+    const cleanPhone = phone ? phone.trim() : '';
 
-    // Check if email or phone is already registered (only checks phone if supplied)
-    let queryFilter = `email.eq.${email.toLowerCase()}`;
-    if (phone && phone.trim() !== '') {
-      queryFilter += `,phone.eq.${phone}`;
-    }
-
-    const { data: existingUser } = await supabase
+    // Check email and phone separately using parameterized `.eq()` filters (avoids PostgREST `.or()` string injection)
+    const { data: existingByEmail } = await supabase
       .from('users')
-      .select('id, email, phone')
-      .or(queryFilter)
+      .select('id')
+      .eq('email', normalizedEmail)
       .maybeSingle();
 
-    if (existingUser) {
-      if (existingUser.email?.toLowerCase() === email.toLowerCase()) {
-        return NextResponse.json({ error: 'Email address already registered.' }, { status: 409 });
+    if (existingByEmail) {
+      return NextResponse.json({ error: 'Email address already registered.' }, { status: 409 });
+    }
+
+    if (cleanPhone !== '') {
+      const { data: existingByPhone } = await supabase
+        .from('users')
+        .select('id')
+        .eq('phone', cleanPhone)
+        .maybeSingle();
+      if (existingByPhone) {
+        return NextResponse.json({ error: 'Phone number already registered.' }, { status: 409 });
       }
-      return NextResponse.json({ error: 'Phone number already registered.' }, { status: 409 });
     }
 
     // Hash the password with Argon2id

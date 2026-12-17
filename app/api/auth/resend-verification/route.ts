@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabase } from '@/lib/db';
 import { sendVerificationEmail } from '@/lib/auth/email';
+import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 import crypto from 'crypto';
 
 /**
@@ -10,6 +11,12 @@ import crypto from 'crypto';
  */
 export async function POST(request: Request) {
   try {
+    const ip = getClientIp(request);
+    const rl = checkRateLimit(`resend:${ip}`, 5, 15 * 60 * 1000);
+    if (!rl.allowed) {
+      return NextResponse.json({ ok: true }); // Silently throttle without leaking status
+    }
+
     const body = await request.json();
     const email = (body?.email || '').toLowerCase().trim();
 

@@ -1,9 +1,13 @@
 import { NextResponse } from 'next/server';
 import { supabase } from '@/lib/db';
+import { requireAdminUser } from '@/lib/auth/admin';
 
 type Params = Promise<{ id: string }>;
 
 export async function PUT(request: Request, { params }: { params: Params }) {
+  const auth = await requireAdminUser(request);
+  if (auth.error) return auth.error;
+
   const { id } = await params;
   let body: { name?: string; parent_id?: string | null };
   try {
@@ -16,7 +20,10 @@ export async function PUT(request: Request, { params }: { params: Params }) {
   return NextResponse.json(data);
 }
 
-export async function DELETE(_: Request, { params }: { params: Params }) {
+export async function DELETE(request: Request, { params }: { params: Params }) {
+  const auth = await requireAdminUser(request);
+  if (auth.error) return auth.error;
+
   const { id } = await params;
   const { error } = await supabase.from('categories').delete().eq('id', id);
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });

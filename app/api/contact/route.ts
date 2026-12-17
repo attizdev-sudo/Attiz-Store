@@ -1,21 +1,22 @@
 import { NextResponse } from 'next/server';
+import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 
 export async function POST(request: Request) {
   try {
+    const ip = getClientIp(request);
+    const rl = checkRateLimit(`contact:${ip}`, 5, 15 * 60 * 1000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { success: false, message: `Too many requests. Please try again in ${rl.retryAfterSeconds}s.` },
+        { status: 429 }
+      );
+    }
+
     const body = await request.json();
     const { name, email, phone, subject, message, _honey } = body;
 
     const timestamp = new Date().toISOString();
-
-    // Server-side Log 1: Work / Form Submitted
-    console.log('===============================================================');
-    console.log(`🚀 [WORK SUBMITTED] Contact Form Submission Received at ${timestamp}`);
-    console.log(`   - Customer Name : ${name}`);
-    console.log(`   - Customer Email: ${email}`);
-    console.log(`   - Phone Number  : ${phone || 'Not provided'}`);
-    console.log(`   - Subject       : ${subject || 'No subject'}`);
-    console.log(`   - Message       : "${message}"`);
-    console.log('===============================================================');
+    console.log(`🚀 [CONTACT SUBMISSION] Received at ${timestamp} (Subject: ${subject || 'No subject'})`);
 
     // Honeypot bot protection check
     if (_honey) {

@@ -307,7 +307,11 @@ export async function createShiprocketOrder(params: CreateOrderParams) {
       : {}),
   };
 
-  console.log('🚀 [SHIPROCKET ORDER CREATION PAYLOAD]:\n', JSON.stringify(payload, null, 2));
+  console.log('🚀 [SHIPROCKET ORDER CREATION]', {
+    order_id: payload.order_id,
+    payment_method: payload.payment_method,
+    sub_total: payload.sub_total,
+  });
 
   if (!params.force) {
     const settings = await getShippingSettings();

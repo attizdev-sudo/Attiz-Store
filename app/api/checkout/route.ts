@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { supabase } from '@/lib/db';
 import { validateSession } from '@/lib/auth/session';
+import { calculateServerCartPricing } from '@/lib/pricing';
 import { dispatchOrderToShippingProvider } from '@/lib/ekart';
 
 interface CheckoutBody {
@@ -9,7 +10,6 @@ interface CheckoutBody {
   phone?: string;
   updateUserPhone?: boolean;
   saveAddress?: boolean;
-  paymentMethod?: string;
   shippingDetails: {
     recipientName: string;
     phone: string;
@@ -24,31 +24,20 @@ interface CheckoutBody {
   cartItems: Array<{
     id: string;
     product_id?: string;
-    variant_id?: string;
-    title: string;
-    price: number;
+    variant_id?: string | null;
+    title?: string;
     quantity: number;
     selectedSize?: string;
     size?: string;
     color?: string;
     image?: string;
-    discount?: number;
-    gst_rate?: number;
-    tax?: number;
   }>;
-  pricing?: {
-    subtotal?: number;
-    shippingCharge?: number;
-    discount?: number;
-    tax?: number;
-    totalPrice?: number;
-  };
 }
 
 /**
  * POST /api/checkout
- * Processes order placement, updates user phone in `users` table,
- * saves shipping address in `addresses` table, and creates order, order items, and payment records.
+ * Processes COD order placement using strictly server-calculated database prices.
+ * Online / Partial COD prepaid orders must go through /api/razorpay/verify.
  */
 export async function POST(request: Request) {
   const cookieStore = await cookies();
@@ -70,7 +59,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid request payload.' }, { status: 400 });
   }
 
-  const { userId, phone: contactPhone, updateUserPhone = true, saveAddress = false, paymentMethod = 'COD', shippingDetails, cartItems, pricing } = body;
+  const { userId, phone: contactPhone, updateUserPhone = true, saveAddress = false, shippingDetails, cartItems } = body;
 
   if (!userId || !cartItems?.length || !shippingDetails) {
     return NextResponse.json({ error: 'User details, shipping details and cart items are required.' }, { status: 400 });
@@ -111,7 +100,22 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Street address line 1 must be at least 10 characters long (include house/flat no., street, and area) for courier shipping.' }, { status: 400 });
   }
 
-  // 1. UPDATE USER'S PHONE IN `users` TABLE IF PROVIDED & CHANGED
+  // 1. SERVER-SIDE PRICING CALCULATION (Never trust client-submitted prices or totals)
+  const pricingResult = await calculateServerCartPricing(cartItems);
+  if (pricingResult.error || !pricingResult.data) {
+    return NextResponse.json({ error: pricingResult.error || 'Failed to validate cart pricing.' }, { status: 400 });
+  }
+
+  const {
+    items: orderItemsData,
+    subtotal: finalSubtotal,
+    discount: finalDiscount,
+    tax: finalTax,
+    shippingCharge,
+    totalPrice,
+  } = pricingResult.data;
+
+  // 2. UPDATE USER'S PHONE IN `users` TABLE IF PROVIDED & CHANGED
   const finalPhone = contactPhone?.trim() || shippingPhone;
   if (finalPhone && updateUserPhone) {
     try {
@@ -127,7 +131,7 @@ export async function POST(request: Request) {
     }
   }
 
-  // 2. SAVE OR UPDATE ADDRESS IN `addresses` TABLE
+  // 3. SAVE OR UPDATE ADDRESS IN `addresses` TABLE
   try {
     const { count } = await supabase
       .from('addresses')
@@ -156,103 +160,9 @@ export async function POST(request: Request) {
     console.warn('Address saving skipped/failed:', err);
   }
 
-  // 3. FETCH VARIANT DETAILS (sku, gst_rate, discount, price) FROM `product_variants` TABLE
-  const variantIds = cartItems.map((ci) => ci.variant_id).filter(Boolean);
-  let variantMap: Record<string, { sku?: string; gst_rate: number; discount: number; price: number }> = {};
-
-  if (variantIds.length > 0) {
-    const { data: vData } = await supabase
-      .from('product_variants')
-      .select('id, sku, gst_rate, discount, price')
-      .in('id', variantIds);
-
-    if (vData) {
-      vData.forEach((v: any) => {
-        variantMap[v.id] = {
-          sku: v.sku || undefined,
-          gst_rate: v.gst_rate !== null && v.gst_rate !== undefined ? Number(v.gst_rate) : 0,
-          discount: v.discount !== null && v.discount !== undefined ? Number(v.discount) : 0,
-          price: v.price !== null && v.price !== undefined ? Number(v.price) : 0,
-        };
-      });
-    }
-  }
-
-  // Calculate item breakdown, total discount, and total tax
-  let calculatedSubtotal = 0;
-  let calculatedTotalDiscount = 0;
-  let calculatedTotalTax = 0;
-
-  const orderItemsData = cartItems.map((item) => {
-    const vInfo = item.variant_id ? variantMap[item.variant_id] : null;
-    const finalSellingPrice = Number(item.price) || (vInfo?.price ? Math.round(vInfo.price * (1 - (vInfo.discount || 0) / 100) * (1 + (vInfo.gst_rate || 5) / 100)) : 0);
-    const qty = item.quantity || 1;
-
-    const itemGst = (item as any).gst_rate ?? (item as any).tax;
-    const gstRate = (itemGst !== undefined && itemGst !== null && Number(itemGst) > 0)
-      ? Number(itemGst)
-      : (vInfo?.gst_rate || (finalSellingPrice > 2500 ? 18 : 5));
-
-    const discountPct = (item.discount !== undefined && item.discount !== null && Number(item.discount) > 0)
-      ? Number(item.discount)
-      : (vInfo?.discount || 0);
-
-    // Step 3 in waterfall: Taxable Base Price = Final Selling Price / (1 + GST%)
-    const taxablePrice = gstRate > 0 ? Math.round(finalSellingPrice / (1 + gstRate / 100)) : finalSellingPrice;
-
-    // Step 1 in waterfall: Original MRP (from vInfo.price or calculated from taxable price)
-    const originalMRP = (vInfo?.price && vInfo.price > taxablePrice)
-      ? vInfo.price
-      : (discountPct > 0 ? Math.round(taxablePrice / (1 - discountPct / 100)) : finalSellingPrice);
-
-    // Step 2 in waterfall: Discount Amount = Original MRP * discountPct% (e.g. 752 * 25% = 188)
-    const itemDiscountPerUnit = (vInfo?.price && discountPct > 0)
-      ? Math.round(vInfo.price * (discountPct / 100))
-      : Math.max(0, originalMRP - taxablePrice);
-
-    // Step 4 in waterfall: GST Tax Amount = Final Selling Price - Taxable Base Price (e.g. 592 - 564 = 28)
-    const itemTaxPerUnit = Math.max(0, finalSellingPrice - taxablePrice);
-
-    const itemSubtotal = finalSellingPrice * qty;
-    const itemTotalDiscount = itemDiscountPerUnit * qty;
-    const itemTotalTax = itemTaxPerUnit * qty;
-
-    calculatedSubtotal += itemSubtotal;
-    calculatedTotalDiscount += itemTotalDiscount;
-    calculatedTotalTax += itemTotalTax;
-
-    const cleanProdId = item.product_id || (item.id.includes('-') ? item.id.split('-')[0] : item.id);
-
-    return {
-      order_id: '', // set after order creation
-      product_id: cleanProdId,
-      variant_id: item.variant_id || null,
-      sku: (item as any).sku || vInfo?.sku || null,
-      product_title: item.title || 'Product',
-      color: item.color || (item as any).selectedColor || null,
-      size: item.selectedSize || item.size || null,
-      quantity: qty,
-      original_price: originalMRP,
-      discount_percentage: discountPct,
-      discount: itemDiscountPerUnit,
-      taxable_amount: taxablePrice,
-      gst_rate: gstRate,
-      gst_amount: itemTaxPerUnit,
-      unit_price: finalSellingPrice,
-      subtotal: itemSubtotal,
-      image_url: item.image || null,
-    };
-  });
-
-  const finalSubtotal = pricing?.subtotal ?? calculatedSubtotal;
-  const shippingCharge = pricing?.shippingCharge ?? (finalSubtotal >= 999 ? 0 : 99);
-  const finalDiscount = (pricing?.discount && pricing.discount > 0) ? pricing.discount : calculatedTotalDiscount;
-  const finalTax = (pricing?.tax && pricing.tax > 0) ? pricing.tax : calculatedTotalTax;
-  const totalPrice = pricing?.totalPrice ?? (finalSubtotal + shippingCharge + finalTax - finalDiscount);
-
   const orderNumber = `ATZ-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`;
 
-  // 4. CREATE ORDER IN `orders` TABLE
+  // 4. CREATE COD ORDER IN `orders` TABLE (Always Pending until payment collected)
   const orderPayload = {
     user_id: userId,
     order_number: orderNumber,
@@ -262,7 +172,7 @@ export async function POST(request: Request) {
     tax: finalTax,
     total_price: totalPrice,
     status: 'Waiting for confirmation',
-    payment_status: paymentMethod === 'COD' ? 'Pending' : 'Paid',
+    payment_status: 'Pending',
     shipping_name: recipientName,
     shipping_phone: shippingPhone,
     shipping_address1: address1,
@@ -272,8 +182,6 @@ export async function POST(request: Request) {
     shipping_country: country,
     shipping_postal_code: postalCode,
   };
-
-  console.log('📦 [ORDERS TABLE INSERT PAYLOAD]:\n', JSON.stringify(orderPayload, null, 2));
 
   const { data: orderData, error: orderError } = await supabase
     .from('orders')
@@ -287,34 +195,30 @@ export async function POST(request: Request) {
   }
 
   const orderId = orderData.id;
+  console.log(`📦 [COD ORDER CREATED] Order #${orderData.order_number} (${orderId}), items: ${orderItemsData.length}`);
 
-  // Set order_id on order items and insert into `order_items` TABLE
   const finalOrderItems = orderItemsData.map((oi) => ({ ...oi, order_id: orderId }));
-
-  console.log('🛍️ [ORDER_ITEMS TABLE INSERT PAYLOAD]:\n', JSON.stringify(finalOrderItems, null, 2));
-
   const { error: itemsError } = await supabase.from('order_items').insert(finalOrderItems);
   if (itemsError) {
     console.error('Order items insertion error:', itemsError);
-    // Non-fatal if order created, but log error
   }
 
   // 5. CREATE PAYMENT RECORD IN `payments` TABLE
   try {
     await supabase.from('payments').insert({
       order_id: orderId,
-      provider: paymentMethod,
+      provider: 'COD',
       payment_id: `PAY-${Date.now().toString().slice(-8)}`,
-      status: paymentMethod === 'COD' ? 'Pending' : 'Completed',
+      status: 'Pending',
       amount: totalPrice,
       currency: 'INR',
-      paid_at: paymentMethod === 'COD' ? null : new Date().toISOString(),
+      paid_at: null,
     });
   } catch (err) {
     console.warn('Payment record insert warning:', err);
   }
 
-  // 6. AUTO-DISPATCH (Controlled by Admin → Shipping & Tracking settings; defaults to 'manual' = no shipment created)
+  // 6. AUTO-DISPATCH (Controlled by Admin → Shipping & Tracking settings; defaults to 'manual')
   let shippingDispatchResult: { provider: string; ekart: any; shiprocket: any } = {
     provider: 'none',
     ekart: null,
@@ -335,7 +239,7 @@ export async function POST(request: Request) {
       state,
       postalCode,
       country,
-      paymentMethod,
+      paymentMethod: 'COD',
       subtotal: finalSubtotal,
       totalPrice,
       taxAmount: finalTax,

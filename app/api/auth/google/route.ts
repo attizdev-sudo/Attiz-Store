@@ -30,7 +30,7 @@ export async function GET(request: Request) {
     maxAge: 600, // 10 minutes
   });
 
-  if (redirectTarget && redirectTarget.startsWith('/')) {
+  if (redirectTarget && redirectTarget.startsWith('/') && !redirectTarget.startsWith('//')) {
     cookieStore.set('auth_redirect_to', redirectTarget, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',

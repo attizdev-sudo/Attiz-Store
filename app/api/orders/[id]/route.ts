@@ -251,7 +251,7 @@ export async function PUT(request: Request, { params }: { params: Params }) {
   orderUpdates.updated_at = new Date().toISOString();
 
   if (Object.keys(orderUpdates).length > 0) {
-    console.log(`📝 [ORDERS TABLE UPDATE PAYLOAD (Order ID: ${id})]:\n`, JSON.stringify(orderUpdates, null, 2));
+    console.log(`📝 [ORDERS TABLE UPDATE] Order ID: ${id} (fields: ${Object.keys(orderUpdates).join(', ')})`);
 
     const { error: orderErr } = await persistOrderShippingUpdate(supabase, id, orderUpdates);
 

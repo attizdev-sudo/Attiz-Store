@@ -1,10 +1,14 @@
 import { NextResponse } from 'next/server';
 import { supabase, deleteUnreferencedImages } from '@/lib/db';
+import { requireAdminUser } from '@/lib/auth/admin';
 
 type Params = Promise<{ id: string }>;
 
-/** PUT /api/banners/:id — update a banner */
+/** PUT /api/banners/:id — update a banner (Admin Only) */
 export async function PUT(request: Request, { params }: { params: Params }) {
+  const auth = await requireAdminUser(request);
+  if (auth.error) return auth.error;
+
   const { id } = await params;
   let body: Record<string, unknown>;
   try {
@@ -38,7 +42,10 @@ export async function PUT(request: Request, { params }: { params: Params }) {
   return NextResponse.json(data);
 }
 
-export async function DELETE(_: Request, { params }: { params: Params }) {
+export async function DELETE(request: Request, { params }: { params: Params }) {
+  const auth = await requireAdminUser(request);
+  if (auth.error) return auth.error;
+
   const { id } = await params;
 
   // Fetch banner image URL for cleanup

@@ -88,7 +88,7 @@ export async function GET(request: Request) {
     // Check if user already has this google_id linked
     const { data: userByGoogleId, error: googleIdError } = await supabase
       .from('users')
-      .select('id, email_verified, role')
+      .select('id, email_verified, role, account_status')
       .eq('google_id', googleId)
       .maybeSingle();
 
@@ -98,6 +98,9 @@ export async function GET(request: Request) {
     }
 
     if (userByGoogleId) {
+      if (userByGoogleId.account_status && userByGoogleId.account_status !== 'active') {
+        return NextResponse.redirect(`${appUrl}/login?error=account_suspended`);
+      }
       userId = userByGoogleId.id;
 
       // Update last login timestamp and potentially avatar if it changed
@@ -112,7 +115,7 @@ export async function GET(request: Request) {
       // Check if user exists with the same email address (and link Google account)
       const { data: userByEmail, error: emailError } = await supabase
         .from('users')
-        .select('id, google_id, email_verified')
+        .select('id, google_id, email_verified, account_status')
         .eq('email', email)
         .maybeSingle();
 
@@ -122,6 +125,9 @@ export async function GET(request: Request) {
       }
 
       if (userByEmail) {
+        if (userByEmail.account_status && userByEmail.account_status !== 'active') {
+          return NextResponse.redirect(`${appUrl}/login?error=account_suspended`);
+        }
         userId = userByEmail.id;
 
         // Link the Google account and ensure email is verified
@@ -182,9 +188,10 @@ export async function GET(request: Request) {
     const redirectToCookie = cookieStore.get('auth_redirect_to')?.value;
     cookieStore.delete('auth_redirect_to');
 
-    const redirectSuffix = redirectToCookie && redirectToCookie.startsWith('/')
-      ? `&redirect=${encodeURIComponent(redirectToCookie)}`
-      : '';
+    const redirectSuffix =
+      redirectToCookie && redirectToCookie.startsWith('/') && !redirectToCookie.startsWith('//')
+        ? `&redirect=${encodeURIComponent(redirectToCookie)}`
+        : '';
 
     // Redirect back to login page with google=success so the AuthPage shows
     // a "Signing you in..." screen while AuthContext re-checks the session

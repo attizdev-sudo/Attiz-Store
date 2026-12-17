@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { supabase } from '@/lib/db';
 import { verifyPassword, createSession, setSessionCookie } from '@/lib/auth/auth';
+import { checkRateLimit, getClientIp } from '@/lib/rate-limit';
 
 const loginSchema = z.object({
   email: z.string().email('Invalid email address'),
@@ -11,6 +12,15 @@ const loginSchema = z.object({
 /** POST /api/auth/login */
 export async function POST(request: Request) {
   try {
+    const ip = getClientIp(request);
+    const rl = checkRateLimit(`login:${ip}`, 15, 15 * 60 * 1000);
+    if (!rl.allowed) {
+      return NextResponse.json(
+        { error: `Too many login attempts. Please try again in ${rl.retryAfterSeconds}s.` },
+        { status: 429 }
+      );
+    }
+
     const body = await request.json();
     const result = loginSchema.safeParse(body);
 
@@ -27,20 +37,12 @@ export async function POST(request: Request) {
       .eq('email', email.toLowerCase())
       .maybeSingle();
 
-    // 1. User not found
-    if (selectError || !user || !user.password_hash) {
+    // 1. User not found or wrong password (generic message prevents email enumeration)
+    const isValid = Boolean(user?.password_hash && (await verifyPassword(password, user.password_hash)));
+    if (selectError || !user || !isValid) {
       return NextResponse.json({
-        error: 'No account found with this email address.',
-        code: 'USER_NOT_FOUND',
-      }, { status: 401 });
-    }
-
-    // 2. Incorrect password
-    const isValid = await verifyPassword(password, user.password_hash);
-    if (!isValid) {
-      return NextResponse.json({
-        error: 'Incorrect password. Please try again.',
-        code: 'WRONG_PASSWORD',
+        error: 'Invalid email or password.',
+        code: 'INVALID_CREDENTIALS',
       }, { status: 401 });
     }
 

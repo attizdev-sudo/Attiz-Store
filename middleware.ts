@@ -27,8 +27,12 @@ export async function middleware(request: NextRequest) {
       const result = await Promise.race([validateSession(sessionToken), timeoutPromise]);
 
       if (result === 'TIMEOUT') {
-        // Database took longer than 5s; do NOT log out the user or delete their cookie.
-        // Allow the request to proceed so the page can handle session check gracefully.
+        // Fail closed for /admin routes; allow non-admin routes to verify in client/API
+        if (pathname.startsWith('/admin')) {
+          const loginUrl = new URL('/login', request.url);
+          loginUrl.searchParams.set('redirect', pathname);
+          return NextResponse.redirect(loginUrl);
+        }
         return NextResponse.next();
       }
 
@@ -49,7 +53,9 @@ export async function middleware(request: NextRequest) {
       }
     } catch (err) {
       console.error('Middleware session validation error:', err);
-      // Safe fallback on transient errors: do not log the user out
+      if (pathname.startsWith('/admin')) {
+        return NextResponse.redirect(new URL('/login', request.url));
+      }
       return NextResponse.next();
     }
   }

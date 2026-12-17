@@ -355,7 +355,13 @@ export async function createEkartShipment(params: CreateEkartShipmentParams) {
     return_location: warehouseLocation,
   };
 
-  console.log('🚀 [EKART SHIPMENT CREATION PAYLOAD]:\n', JSON.stringify(payload, null, 2));
+  console.log('🚀 [EKART SHIPMENT CREATION]', {
+    order_number: payload.order_number,
+    payment_mode: payload.payment_mode,
+    total_amount: payload.total_amount,
+    cod_amount: payload.cod_amount,
+    service: payload.service,
+  });
 
   try {
     const res = await fetch(`${EKART_API_BASE}/api/v1/package/create`, {

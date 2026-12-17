@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { validateSession } from '@/lib/auth/session';
 import { getRazorpayInstance, isRazorpayConfigured } from '@/lib/razorpay';
+import { calculateServerCartPricing, type PricedCartItemInput } from '@/lib/pricing';
 
 export async function POST(request: Request) {
   if (!isRazorpayConfigured) {
@@ -22,21 +23,39 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Unauthorized. Invalid session.' }, { status: 401 });
   }
 
-  let body: { amount: number; isPartialCod?: boolean; notes?: Record<string, string> };
+  let body: {
+    cartItems?: PricedCartItemInput[];
+    isPartialCod?: boolean;
+  };
   try {
     body = await request.json();
   } catch {
     return NextResponse.json({ error: 'Invalid request body.' }, { status: 400 });
   }
 
-  const { amount, isPartialCod, notes } = body;
-  if (!amount || typeof amount !== 'number' || amount <= 0) {
-    return NextResponse.json({ error: 'Invalid order amount.' }, { status: 400 });
+  const { cartItems, isPartialCod = false } = body;
+  if (!Array.isArray(cartItems) || cartItems.length === 0) {
+    return NextResponse.json({ error: 'Cart items are required to initiate payment.' }, { status: 400 });
+  }
+
+  // Always compute payable amount strictly on the server from database product_variants
+  const pricingResult = await calculateServerCartPricing(cartItems);
+  if (pricingResult.error || !pricingResult.data) {
+    return NextResponse.json({ error: pricingResult.error || 'Failed to calculate order total.' }, { status: 400 });
+  }
+
+  const { totalPrice } = pricingResult.data;
+  const partialAdvanceAmount = Math.round(totalPrice * 0.30);
+  const chargeAmount = isPartialCod ? partialAdvanceAmount : totalPrice;
+  const remainingCodAmount = isPartialCod ? Math.max(0, totalPrice - partialAdvanceAmount) : 0;
+
+  if (!chargeAmount || chargeAmount <= 0) {
+    return NextResponse.json({ error: 'Invalid payable amount.' }, { status: 400 });
   }
 
   try {
     const razorpay = getRazorpayInstance();
-    const amountInPaise = Math.round(amount * 100);
+    const amountInPaise = Math.round(chargeAmount * 100);
 
     const razorpayOrder = await razorpay.orders.create({
       amount: amountInPaise,
@@ -46,7 +65,9 @@ export async function POST(request: Request) {
         userId: sessionData.user.id,
         userEmail: sessionData.user.email || '',
         isPartialCod: isPartialCod ? 'true' : 'false',
-        ...notes,
+        partialAdvanceAmount: isPartialCod ? String(partialAdvanceAmount) : '0',
+        remainingCodAmount: isPartialCod ? String(remainingCodAmount) : '0',
+        totalOrderAmount: String(totalPrice),
       },
     });
 

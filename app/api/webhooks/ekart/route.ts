@@ -35,19 +35,23 @@ export async function POST(request: Request) {
         request.headers.get('x-webhook-signature') ||
         request.headers.get('x-signature') ||
         '';
-      if (incomingSig) {
-        const expectedHex = crypto.createHmac('sha256', webhookSecret).update(rawBody).digest('hex');
-        const expectedBase64 = crypto.createHmac('sha256', webhookSecret).update(rawBody).digest('base64');
-        const cleanSig = incomingSig.replace(/^sha256=/i, '').trim();
-        if (cleanSig !== expectedHex && cleanSig !== expectedBase64) {
-          console.warn('⚠️ [EKART WEBHOOK] Signature mismatch');
-          return NextResponse.json({ error: 'Invalid webhook signature.' }, { status: 401 });
-        }
+      if (!incomingSig) {
+        return NextResponse.json({ error: 'Missing webhook signature.' }, { status: 401 });
+      }
+      const expectedHex = crypto.createHmac('sha256', webhookSecret).update(rawBody).digest('hex');
+      const expectedBase64 = crypto.createHmac('sha256', webhookSecret).update(rawBody).digest('base64');
+      const cleanSig = incomingSig.replace(/^sha256=/i, '').trim();
+      if (cleanSig !== expectedHex && cleanSig !== expectedBase64) {
+        console.warn('⚠️ [EKART WEBHOOK] Signature mismatch');
+        return NextResponse.json({ error: 'Invalid webhook signature.' }, { status: 401 });
       }
     }
 
     const payload = JSON.parse(rawBody || '{}');
-    console.log('📦 [EKART WEBHOOK RECEIVED]', JSON.stringify(payload));
+    console.log('📦 [EKART WEBHOOK RECEIVED]', {
+      orderNumber: payload.orderNumber || payload.order_number || null,
+      status: payload.status || null,
+    });
 
     const trackingId = payload.id ? String(payload.id).trim() : null;
     const wbn = payload.wbn ? String(payload.wbn).trim() : null;

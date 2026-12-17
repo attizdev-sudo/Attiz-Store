@@ -89,6 +89,12 @@ export async function validateSession(token: string): Promise<{ session: any; us
   const { users: rawUser, ...session } = data;
   if (!rawUser) return null;
 
+  // Reject suspended or deleted accounts immediately
+  if (rawUser.account_status && rawUser.account_status !== 'active') {
+    await supabase.from('sessions').delete().eq('session_token', token);
+    return null;
+  }
+
   const { password_hash, ...user } = rawUser;
   return { session, user };
 }

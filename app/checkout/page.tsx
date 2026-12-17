@@ -425,19 +425,13 @@ export default function CheckoutPage() {
         return;
       }
 
-      // Step A: Create Razorpay Order ID on server
+      // Step A: Create Razorpay Order ID on server (amount computed server-side from cartItems)
       const createRzpRes = await fetch('/api/razorpay/create-order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          amount: chargeAmount,
+          cartItems: basePayload.cartItems,
           isPartialCod: isPartial,
-          notes: {
-            isPartialCod: isPartial ? 'true' : 'false',
-            partialAdvanceAmount: isPartial ? String(partialAdvanceAmount) : '0',
-            remainingCodAmount: isPartial ? String(remainingCodAmount) : '0',
-            totalOrderAmount: String(grandTotal),
-          },
         }),
       });
 

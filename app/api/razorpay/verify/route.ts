@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { supabase } from '@/lib/db';
 import { validateSession } from '@/lib/auth/session';
-import { verifyRazorpaySignature } from '@/lib/razorpay';
+import { getRazorpayInstance, verifyRazorpaySignature } from '@/lib/razorpay';
+import { calculateServerCartPricing } from '@/lib/pricing';
 import { dispatchOrderToShippingProvider } from '@/lib/ekart';
 
 interface VerifyBody {
@@ -27,29 +28,16 @@ interface VerifyBody {
   cartItems: Array<{
     id: string;
     product_id?: string;
-    variant_id?: string;
-    title: string;
-    price: number;
+    variant_id?: string | null;
+    title?: string;
     quantity: number;
     selectedSize?: string;
     size?: string;
     color?: string;
     image?: string;
-    discount?: number;
-    gst_rate?: number;
-    tax?: number;
   }>;
   isPartialCod?: boolean;
-  partial_cod_collected?: number | string;
   partial_cod_payment_mode?: string;
-  paymentMethod?: string;
-  pricing?: {
-    subtotal?: number;
-    shippingCharge?: number;
-    discount?: number;
-    tax?: number;
-    totalPrice?: number;
-  };
 }
 
 export async function POST(request: Request) {
@@ -82,11 +70,8 @@ export async function POST(request: Request) {
     saveAddress = false,
     shippingDetails,
     cartItems,
-    pricing,
     isPartialCod = false,
-    partial_cod_collected,
     partial_cod_payment_mode = 'online',
-    paymentMethod = 'Prepaid',
   } = body;
 
   if (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
@@ -105,8 +90,84 @@ export async function POST(request: Request) {
   // 1. VERIFY HMAC SIGNATURE
   const isValidSignature = verifyRazorpaySignature(razorpayOrderId, razorpayPaymentId, razorpaySignature);
   if (!isValidSignature) {
-    console.error('❌ [RAZORPAY VERIFY FAILED] Invalid payment signature:', { razorpayOrderId, razorpayPaymentId });
+    console.error('❌ [RAZORPAY VERIFY FAILED] Invalid payment signature:', { razorpayOrderId });
     return NextResponse.json({ error: 'Payment verification failed. Invalid signature.' }, { status: 400 });
+  }
+
+  // 2. REPLAY PROTECTION: Ensure this Razorpay payment ID was not already used for an order
+  const { data: existingPayment } = await supabase
+    .from('payments')
+    .select('id, order_id')
+    .eq('payment_id', razorpayPaymentId)
+    .maybeSingle();
+
+  if (existingPayment) {
+    return NextResponse.json(
+      { error: 'This payment has already been processed.' },
+      { status: 409 }
+    );
+  }
+
+  // 3. SERVER-SIDE PRICING CALCULATION (Never trust client-submitted prices or totals)
+  const pricingResult = await calculateServerCartPricing(cartItems);
+  if (pricingResult.error || !pricingResult.data) {
+    return NextResponse.json({ error: pricingResult.error || 'Failed to validate cart pricing.' }, { status: 400 });
+  }
+
+  const {
+    items: orderItemsData,
+    subtotal: finalSubtotal,
+    discount: finalDiscount,
+    tax: finalTax,
+    shippingCharge,
+    totalPrice,
+  } = pricingResult.data;
+
+  const expectedChargeAmount = isPartialCod ? Math.round(totalPrice * 0.30) : totalPrice;
+  const expectedPaise = Math.round(expectedChargeAmount * 100);
+
+  // 4. VERIFY ACTUAL PAID AMOUNT & OWNERSHIP WITH RAZORPAY SERVER API
+  let verifiedPaidAmount = expectedChargeAmount;
+  try {
+    const razorpay = getRazorpayInstance();
+    const [rzpOrder, rzpPayment] = await Promise.all([
+      razorpay.orders.fetch(razorpayOrderId),
+      razorpay.payments.fetch(razorpayPaymentId),
+    ]);
+
+    if (user.role !== 'admin' && rzpOrder?.notes?.userId && String(rzpOrder.notes.userId) !== user.id) {
+      return NextResponse.json({ error: 'Payment order does not belong to current user.' }, { status: 403 });
+    }
+
+    if (rzpPayment.order_id !== razorpayOrderId) {
+      return NextResponse.json({ error: 'Payment does not match Razorpay order.' }, { status: 400 });
+    }
+
+    const validPaymentStatuses = new Set(['captured', 'authorized']);
+    if (!validPaymentStatuses.has(String(rzpPayment.status || '').toLowerCase())) {
+      return NextResponse.json({ error: `Payment not completed (status: ${rzpPayment.status}).` }, { status: 400 });
+    }
+
+    if (Number(rzpOrder.amount) !== expectedPaise || Number(rzpPayment.amount) < expectedPaise) {
+      console.error('❌ [RAZORPAY AMOUNT MISMATCH]', {
+        orderId: razorpayOrderId,
+        expectedPaise,
+        orderAmount: rzpOrder.amount,
+        paymentAmount: rzpPayment.amount,
+      });
+      return NextResponse.json(
+        { error: 'Payment amount mismatch detected. Order rejected for security.' },
+        { status: 400 }
+      );
+    }
+
+    verifiedPaidAmount = Number(rzpPayment.amount) / 100;
+  } catch (rzpErr: any) {
+    console.error('❌ [RAZORPAY API VERIFY ERROR]', rzpErr?.message || rzpErr);
+    return NextResponse.json(
+      { error: 'Unable to verify payment status with Razorpay. Please contact support.' },
+      { status: 502 }
+    );
   }
 
   const recipientName = shippingDetails.recipientName?.trim();
@@ -118,7 +179,11 @@ export async function POST(request: Request) {
   const postalCode = shippingDetails.postalCode?.trim();
   const country = (shippingDetails.country || 'India').trim();
 
-  // 2. UPDATE USER'S PHONE IN `users` TABLE IF PROVIDED & CHANGED
+  if (!recipientName || !shippingPhone || !address1 || !city || !state || !postalCode) {
+    return NextResponse.json({ error: 'Please provide all required shipping fields.' }, { status: 400 });
+  }
+
+  // 5. UPDATE USER'S PHONE IN `users` TABLE IF PROVIDED & CHANGED
   const finalPhone = contactPhone?.trim() || shippingPhone;
   if (finalPhone && updateUserPhone) {
     try {
@@ -134,7 +199,7 @@ export async function POST(request: Request) {
     }
   }
 
-  // 3. SAVE OR UPDATE ADDRESS IN `addresses` TABLE
+  // 6. SAVE OR UPDATE ADDRESS IN `addresses` TABLE
   try {
     const { count } = await supabase
       .from('addresses')
@@ -163,104 +228,9 @@ export async function POST(request: Request) {
     console.warn('Address saving skipped/failed:', err);
   }
 
-  // 3. FETCH VARIANT DETAILS (sku, gst_rate, discount, price) FROM `product_variants` TABLE
-  const variantIds = cartItems.map((ci) => ci.variant_id).filter(Boolean);
-  let variantMap: Record<string, { sku?: string; gst_rate: number; discount: number; price: number }> = {};
-
-  if (variantIds.length > 0) {
-    const { data: vData } = await supabase
-      .from('product_variants')
-      .select('id, sku, gst_rate, discount, price')
-      .in('id', variantIds);
-
-    if (vData) {
-      vData.forEach((v: any) => {
-        variantMap[v.id] = {
-          sku: v.sku || undefined,
-          gst_rate: v.gst_rate !== null && v.gst_rate !== undefined ? Number(v.gst_rate) : 0,
-          discount: v.discount !== null && v.discount !== undefined ? Number(v.discount) : 0,
-          price: v.price !== null && v.price !== undefined ? Number(v.price) : 0,
-        };
-      });
-    }
-  }
-
-  // Calculate item breakdown, total discount, and total tax
-  let calculatedSubtotal = 0;
-  let calculatedTotalDiscount = 0;
-  let calculatedTotalTax = 0;
-
-  const orderItemsData = cartItems.map((item) => {
-    const vInfo = item.variant_id ? variantMap[item.variant_id] : null;
-    const finalSellingPrice = Number(item.price) || (vInfo?.price ? Math.round(vInfo.price * (1 - (vInfo.discount || 0) / 100) * (1 + (vInfo.gst_rate || 5) / 100)) : 0);
-    const qty = item.quantity || 1;
-
-    const itemGst = (item as any).gst_rate ?? (item as any).tax;
-    const gstRate = (itemGst !== undefined && itemGst !== null && Number(itemGst) > 0)
-      ? Number(itemGst)
-      : (vInfo?.gst_rate || (finalSellingPrice > 2500 ? 18 : 5));
-
-    const discountPct = (item.discount !== undefined && item.discount !== null && Number(item.discount) > 0)
-      ? Number(item.discount)
-      : (vInfo?.discount || 0);
-
-    // Step 3 in waterfall: Taxable Base Price = Final Selling Price / (1 + GST%)
-    const taxablePrice = gstRate > 0 ? Math.round(finalSellingPrice / (1 + gstRate / 100)) : finalSellingPrice;
-
-    // Step 1 in waterfall: Original MRP (from vInfo.price or calculated from taxable price)
-    const originalMRP = (vInfo?.price && vInfo.price > taxablePrice)
-      ? vInfo.price
-      : (discountPct > 0 ? Math.round(taxablePrice / (1 - discountPct / 100)) : finalSellingPrice);
-
-    // Step 2 in waterfall: Discount Amount = Original MRP * discountPct% (e.g. 752 * 25% = 188)
-    const itemDiscountPerUnit = (vInfo?.price && discountPct > 0)
-      ? Math.round(vInfo.price * (discountPct / 100))
-      : Math.max(0, originalMRP - taxablePrice);
-
-    // Step 4 in waterfall: GST Tax Amount = Final Selling Price - Taxable Base Price (e.g. 592 - 564 = 28)
-    const itemTaxPerUnit = Math.max(0, finalSellingPrice - taxablePrice);
-
-    const itemSubtotal = finalSellingPrice * qty;
-    const itemTotalDiscount = itemDiscountPerUnit * qty;
-    const itemTotalTax = itemTaxPerUnit * qty;
-
-    calculatedSubtotal += itemSubtotal;
-    calculatedTotalDiscount += itemTotalDiscount;
-    calculatedTotalTax += itemTotalTax;
-
-    const cleanProdId = item.product_id || (item.id.includes('-') ? item.id.split('-')[0] : item.id);
-
-    return {
-      order_id: '',
-      product_id: cleanProdId,
-      variant_id: item.variant_id || null,
-      sku: (item as any).sku || vInfo?.sku || null,
-      product_title: item.title || 'Product',
-      color: item.color || (item as any).selectedColor || null,
-      size: item.selectedSize || item.size || null,
-      quantity: qty,
-      original_price: originalMRP,
-      discount_percentage: discountPct,
-      discount: itemDiscountPerUnit,
-      taxable_amount: taxablePrice,
-      gst_rate: gstRate,
-      gst_amount: itemTaxPerUnit,
-      unit_price: finalSellingPrice,
-      subtotal: itemSubtotal,
-      image_url: item.image || null,
-    };
-  });
-
-  const finalSubtotal = pricing?.subtotal ?? calculatedSubtotal;
-  const shippingCharge = pricing?.shippingCharge ?? 0;
-  const finalDiscount = (pricing?.discount && pricing.discount > 0) ? pricing.discount : calculatedTotalDiscount;
-  const finalTax = (pricing?.tax && pricing.tax > 0) ? pricing.tax : calculatedTotalTax;
-  const totalPrice = pricing?.totalPrice ?? (finalSubtotal + shippingCharge + finalTax - finalDiscount);
-
   const orderNumber = `ATZ-${Date.now().toString().slice(-6)}-${Math.floor(1000 + Math.random() * 9000)}`;
-  const paidAmount = isPartialCod ? (Number(partial_cod_collected) || Math.round(totalPrice * 0.3)) : totalPrice;
 
-  // 4. CREATE ORDER IN `orders` TABLE (Marked as Paid or Partially Paid)
+  // 7. CREATE ORDER IN `orders` TABLE
   const orderPayload = {
     user_id: userId,
     order_number: orderNumber,
@@ -281,8 +251,6 @@ export async function POST(request: Request) {
     shipping_postal_code: postalCode,
   };
 
-  console.log('📦 [RAZORPAY ORDERS TABLE INSERT PAYLOAD]:\n', JSON.stringify(orderPayload, null, 2));
-
   const { data: orderData, error: orderError } = await supabase
     .from('orders')
     .insert(orderPayload)
@@ -295,25 +263,22 @@ export async function POST(request: Request) {
   }
 
   const orderId = orderData.id;
+  console.log(`📦 [RAZORPAY ORDER CREATED] Order #${orderData.order_number} (${orderId}), items: ${orderItemsData.length}`);
 
-  // Set order_id on order items and insert into `order_items` TABLE
   const finalOrderItems = orderItemsData.map((oi) => ({ ...oi, order_id: orderId }));
-
-  console.log('🛍️ [RAZORPAY ORDER_ITEMS TABLE INSERT PAYLOAD]:\n', JSON.stringify(finalOrderItems, null, 2));
-
   const { error: itemsError } = await supabase.from('order_items').insert(finalOrderItems);
   if (itemsError) {
     console.error('Order items insertion error:', itemsError);
   }
 
-  // 6. CREATE PAYMENT RECORD IN `payments` TABLE
+  // 8. CREATE PAYMENT RECORD IN `payments` TABLE
   try {
     await supabase.from('payments').insert({
       order_id: orderId,
       provider: isPartialCod ? 'Razorpay (Partial COD)' : 'Razorpay',
       payment_id: razorpayPaymentId,
       status: 'Completed',
-      amount: paidAmount,
+      amount: verifiedPaidAmount,
       currency: 'INR',
       paid_at: new Date().toISOString(),
     });
@@ -321,7 +286,7 @@ export async function POST(request: Request) {
     console.warn('Razorpay payment record insert warning:', err);
   }
 
-  // 7. AUTO-DISPATCH (Controlled by Admin → Shipping & Tracking settings; defaults to 'manual' = no shipment created)
+  // 9. AUTO-DISPATCH (Controlled by Admin → Shipping & Tracking settings; defaults to 'manual')
   let shippingDispatchResult: { provider: string; ekart: any; shiprocket: any } = {
     provider: 'none',
     ekart: null,
@@ -343,7 +308,7 @@ export async function POST(request: Request) {
       postalCode,
       country,
       paymentMethod: isPartialCod ? 'COD' : 'Prepaid',
-      partial_cod_collected: isPartialCod ? String(paidAmount) : undefined,
+      partial_cod_collected: isPartialCod ? String(verifiedPaidAmount) : undefined,
       partial_cod_payment_mode: isPartialCod ? (partial_cod_payment_mode || 'online') : undefined,
       subtotal: finalSubtotal,
       totalPrice,

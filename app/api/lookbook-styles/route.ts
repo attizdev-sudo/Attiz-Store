@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabase } from '@/lib/db';
+import { requireAdminUser } from '@/lib/auth/admin';
 
 export async function GET() {
   const { data, error } = await supabase.from('lookbook_styles').select('*').order('sort_order', { ascending: true });
@@ -8,6 +9,9 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
+  const auth = await requireAdminUser(request);
+  if (auth.error) return auth.error;
+
   let body: Record<string, unknown>;
   try {
     body = await request.json();
