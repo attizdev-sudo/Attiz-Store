@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { supabase, deleteUnreferencedImages } from '@/lib/db';
 import { getSessionCookieFromHeaders, verifySession } from '@/lib/session';
+import { normalizeSeoText } from '@/lib/slug';
+import { resolveUniqueProductSlug } from '@/lib/slug-server';
 
 type Params = Promise<{ id: string }>;
 
@@ -71,6 +73,17 @@ export async function PUT(request: Request, { params }: { params: Params }) {
     product.category_id = category_ids[0];
   } else {
     product.category_id = null;
+  }
+
+  // Normalize optional SEO fields & ensure unique URL slug (excluding self)
+  if ('slug' in product) {
+    product.slug = await resolveUniqueProductSlug(product.slug, id);
+  }
+  if ('seo_title' in product) {
+    product.seo_title = normalizeSeoText(product.seo_title);
+  }
+  if ('seo_description' in product) {
+    product.seo_description = normalizeSeoText(product.seo_description);
   }
 
   // Fetch old product information (including size_chart) and old variant images for cleanup
