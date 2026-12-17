@@ -102,30 +102,12 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   const clearCart = () => setCartItems([]);
 
-  const checkout = async (shippingDetails: ShippingDetails) => {
+  const checkout = async (_shippingDetails: ShippingDetails) => {
     if (!user) return { success: false, message: 'Please sign in to complete checkout.' };
-    const itemsToCheckout = buyNowItem ? [buyNowItem] : cartItems;
-    if (itemsToCheckout.length === 0) return { success: false, message: 'Your cart is empty.' };
-
-    try {
-      const res = await fetch('/api/checkout', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: user.id, shippingDetails, cartItems: itemsToCheckout }),
-      });
-      const json = await res.json();
-      if (!res.ok) return { success: false, message: json.error || 'Checkout failed.' };
-      
-      if (buyNowItem) {
-        clearBuyNow();
-      } else {
-        clearCart();
-      }
-      setIsCartOpen(false);
-      return { success: true, message: json.message || 'Order placed successfully!' };
-    } catch {
-      return { success: false, message: 'Network error. Please try again.' };
-    }
+    return {
+      success: false,
+      message: 'Please complete your order on the Express Checkout page (/checkout).',
+    };
   };
 
   return (

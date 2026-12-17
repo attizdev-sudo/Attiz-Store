@@ -27,14 +27,23 @@ export function verifyRazorpaySignature(
   razorpayPaymentId: string,
   razorpaySignature: string
 ): boolean {
-  if (!keySecret) return false;
+  if (!keySecret || !razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
+    return false;
+  }
   try {
     const body = `${razorpayOrderId}|${razorpayPaymentId}`;
     const expectedSignature = crypto
       .createHmac('sha256', keySecret)
       .update(body)
       .digest('hex');
-    return expectedSignature === razorpaySignature;
+
+    const expectedBuf = Buffer.from(expectedSignature, 'utf8');
+    const providedBuf = Buffer.from(razorpaySignature.trim(), 'utf8');
+    if (expectedBuf.length !== providedBuf.length) {
+      return false;
+    }
+
+    return crypto.timingSafeEqual(expectedBuf, providedBuf);
   } catch (err) {
     console.error('Razorpay signature verification error:', err);
     return false;

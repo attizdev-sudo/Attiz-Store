@@ -72,6 +72,7 @@ export async function calculateServerCartPricing(
   const variantMap: Record<string, any> = {};
   const variantsByProduct: Record<string, any[]> = {};
   const productTitleMap: Record<string, string> = {};
+  const productActiveMap: Record<string, boolean> = {};
 
   if (variantIds.length > 0) {
     const { data: vData, error: vErr } = await supabase
@@ -102,6 +103,7 @@ export async function calculateServerCartPricing(
 
     (prodRows || []).forEach((p: any) => {
       productTitleMap[p.id] = p.title;
+      productActiveMap[p.id] = p.is_active !== false;
     });
 
     (prodVariants || []).forEach((v: any) => {
@@ -142,7 +144,7 @@ export async function calculateServerCartPricing(
       return { error: `Product variant not found for "${item.title || item.id}".` };
     }
 
-    if (variant.is_active === false) {
+    if (variant.is_active === false || productActiveMap[variant.product_id] === false) {
       return { error: `"${productTitleMap[variant.product_id] || item.title || 'Product'}" is no longer available.` };
     }
 
