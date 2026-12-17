@@ -9,8 +9,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id } = await params;
   const shortId = id ? (id.length > 8 ? id.slice(0, 8).toUpperCase() : id.toUpperCase()) : '';
   return {
-    title: shortId ? `Order #${shortId} — ATTIZ` : 'Order Details — ATTIZ',
+    title: shortId ? `Order #${shortId}` : 'Order Details',
     description: 'Track and view your order details, delivery progress, and tax invoice on ATTIZ.',
+    robots: { index: false, follow: false },
   };
 }
 

@@ -5,12 +5,17 @@ import { useRouter } from 'next/navigation';
 import { ArrowRight } from 'lucide-react';
 import { useStore } from '@/context/StoreContext';
 import AttizLoader from '@/app/components/AttizLoader';
+import type { LookbookStyle } from '@/lib/types';
 
-export default function PickStyles() {
+export default function PickStyles({ initialLookbookStyles }: { initialLookbookStyles?: LookbookStyle[] }) {
   const router = useRouter();
   const { lookbookStyles, dbLoading } = useStore();
 
-  const slides = (lookbookStyles || []).map((item) => ({
+  const resolvedStyles = (lookbookStyles && lookbookStyles.length > 0)
+    ? lookbookStyles
+    : (initialLookbookStyles || []);
+
+  const slides = resolvedStyles.map((item) => ({
     name: item.name,
     subtitle: item.subtitle,
     tag: item.tag,

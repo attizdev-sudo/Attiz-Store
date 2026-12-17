@@ -1,8 +1,13 @@
+import type { Metadata } from 'next';
 import React from 'react';
 import Link from 'next/link';
 import { FileText, Scale, Package, CreditCard, Truck, RotateCcw, Shield, UserX, AlertTriangle, Globe, Lock, RefreshCw, Gavel, Mail } from 'lucide-react';
 
-export const metadata = { title: 'Terms & Conditions — ATTIZ' };
+export const metadata: Metadata = {
+  title: 'Terms & Conditions',
+  description: 'Read the Terms & Conditions governing orders, payments, intellectual property, and usage of ATTIZ®.',
+  alternates: { canonical: '/terms' },
+};
 
 const sections = [
   {

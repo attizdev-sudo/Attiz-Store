@@ -6,15 +6,18 @@ import Link from 'next/link';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useStore } from '@/context/StoreContext';
 import AttizLoader from '@/app/components/AttizLoader';
+import type { EditorialBanner } from '@/lib/types';
 
-export default function EditorialHero() {
+export default function EditorialHero({ initialEditorialBanners }: { initialEditorialBanners?: EditorialBanner[] }) {
   const [currentSlide, setCurrentSlide] = useState(0);
   const { editorialBanners, dbLoading } = useStore();
   const [loadedImages, setLoadedImages] = useState<Record<number, boolean>>({});
   const [touchStart, setTouchStart] = useState<number | null>(null);
   const [touchEnd, setTouchEnd] = useState<number | null>(null);
   
-  const slides = editorialBanners || [];
+  const slides = (editorialBanners && editorialBanners.length > 0)
+    ? editorialBanners
+    : (initialEditorialBanners || []);
 
   const nextSlide = () => setCurrentSlide((prev) => (prev + 1) % slides.length);
   const prevSlide = () => setCurrentSlide((prev) => (prev - 1 + slides.length) % slides.length);

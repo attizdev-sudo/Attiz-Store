@@ -1,8 +1,13 @@
+import type { Metadata } from 'next';
 import React from 'react';
 import Link from 'next/link';
 import { Clock, Globe, Tag, MapPin, Search, AlertCircle, CloudRain, PackageX, MapPinOff, Ship, Mail } from 'lucide-react';
 
-export const metadata = { title: 'Shipping & Delivery — ATTIZ' };
+export const metadata: Metadata = {
+  title: 'Shipping & Delivery',
+  description: 'Everything you need to know about ATTIZ® pan-India shipping timelines, order tracking, and delivery policies.',
+  alternates: { canonical: '/shipping-delivery' },
+};
 
 const Diamond = () => <span className="w-2 h-2 border-2 border-black bg-[#FFCB05] rotate-45 mt-1.5 shrink-0 inline-block" />;
 

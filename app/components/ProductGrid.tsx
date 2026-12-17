@@ -9,7 +9,14 @@ import { useCart } from '@/context/CartContext';
 import { useStore } from '@/context/StoreContext';
 import { useWishlist } from '@/context/WishlistContext';
 import { SafeImage } from '@/app/components/SafeImage';
-import type { Product } from '@/lib/types';
+import type { Category, Product } from '@/lib/types';
+
+interface ProductGridProps {
+  initialProducts?: Product[];
+  initialCategories?: Category[];
+}
+
+const STANDARD_SIZE_ORDER = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'];
 
 const getProductImages = (product: Product) => {
   const urls: string[] = [];
@@ -34,9 +41,12 @@ const getProductImages = (product: Product) => {
   return urls;
 };
 
-function ProductGridInner() {
+function ProductGridInner({ initialProducts, initialCategories }: ProductGridProps) {
   const { addToCart } = useCart();
-  const { products: allProducts, categories: allCategories, dbLoading } = useStore();
+  const { products: storeProducts, categories: storeCategories, dbLoading } = useStore();
+  const allProducts = storeProducts.length > 0 ? storeProducts : (initialProducts || []);
+  const allCategories = storeCategories.length > 0 ? storeCategories : (initialCategories || []);
+  const isLoading = dbLoading && allProducts.length === 0;
   const { isWishlisted, toggleWishlist, togglingIds } = useWishlist();
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -48,6 +58,8 @@ function ProductGridInner() {
 
   const [selectedCategory, setSelectedCategory] = useState('All Collections');
   const [selectedSort, setSelectedSort] = useState('latest');
+  const [selectedSize, setSelectedSize] = useState<string>('ALL');
+  const [inStockOnly, setInStockOnly] = useState<boolean>(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [isMobile, setIsMobile] = useState(false);
   const [addedCardId, setAddedCardId] = useState<string | null>(null);
@@ -164,6 +176,30 @@ function ProductGridInner() {
 
   const qParam = searchParams.get('q');
 
+  const availableSizes = React.useMemo(() => {
+    const sizeSet = new Set<string>();
+    allProducts.forEach((product) => {
+      product.product_variants?.forEach((v) => {
+        if (v.size) sizeSet.add(v.size.trim().toUpperCase());
+      });
+      if (product.sizes) {
+        product.sizes
+          .split(',')
+          .map((s) => s.trim().toUpperCase())
+          .filter(Boolean)
+          .forEach((s) => sizeSet.add(s));
+      }
+    });
+    return Array.from(sizeSet).sort((a, b) => {
+      const idxA = STANDARD_SIZE_ORDER.indexOf(a);
+      const idxB = STANDARD_SIZE_ORDER.indexOf(b);
+      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+      if (idxA !== -1) return -1;
+      if (idxB !== -1) return 1;
+      return a.localeCompare(b);
+    });
+  }, [allProducts]);
+
   const filteredProducts = allProducts.filter((product) => {
     if (activeFilterCatIds) {
       const pCats = product.category_ids || (product.category_id ? [product.category_id] : []);
@@ -176,6 +212,30 @@ function ProductGridInner() {
       const catMatch = product.category?.name?.toLowerCase().includes(query);
       const descMatch = product.description?.toLowerCase().includes(query);
       if (!titleMatch && !catMatch && !descMatch) return false;
+    }
+    if (selectedSize !== 'ALL') {
+      const variants = product.product_variants || [];
+      if (variants.length > 0) {
+        const hasSize = variants.some((v) => {
+          const matchesSize =
+            v.size?.trim().toUpperCase() === selectedSize ||
+            v.mens_size?.trim().toUpperCase() === selectedSize ||
+            v.womens_size?.trim().toUpperCase() === selectedSize;
+          return matchesSize && (!inStockOnly || Number(v.stock ?? 0) > 0);
+        });
+        if (!hasSize) return false;
+      } else {
+        const legacySizes = (product.sizes || '')
+          .split(',')
+          .map((s) => s.trim().toUpperCase());
+        if (!legacySizes.includes(selectedSize)) return false;
+      }
+    }
+    if (inStockOnly) {
+      const totalStock = product.product_variants?.length
+        ? product.product_variants.reduce((sum, v) => sum + Number(v.stock ?? 0), 0)
+        : Number(product.stock ?? 0);
+      if (totalStock <= 0) return false;
     }
     return true;
   });
@@ -269,7 +329,7 @@ function ProductGridInner() {
   });
 
   // Reset to page 1 whenever filters or sort change
-  useEffect(() => { setCurrentPage(1); }, [filterParam, selectedSort, selectedCategory]);
+  useEffect(() => { setCurrentPage(1); }, [filterParam, selectedSort, selectedCategory, selectedSize, inStockOnly, qParam]);
 
   const totalPages = Math.ceil(sortedProducts.length / ITEMS_PER_PAGE);
   const paginatedProducts = sortedProducts.slice(
@@ -285,7 +345,14 @@ function ProductGridInner() {
 
   const hasFilter = !!filterParam && filterParam !== 'All' && filterParam !== 'All Collections';
   const isAllCollectionsActive = parentParam === 'All Collections' || filterParam === 'All Collections';
-  const hasActiveFilter = (parentParam && parentParam !== 'All Collections') || secondaryParam || subcategoryParam || categoryParam;
+  const hasActiveFilter = (parentParam && parentParam !== 'All Collections') || secondaryParam || subcategoryParam || categoryParam || selectedSize !== 'ALL' || inStockOnly || !!qParam;
+
+  const handleResetFilters = () => {
+    setSelectedSize('ALL');
+    setInStockOnly(false);
+    setSelectedSort('latest');
+    router.push('/?parent=All+Collections');
+  };
 
   let bannerTitle = isAllCollectionsActive ? 'All Collections' : 'Collections';
   if (hasFilter) {
@@ -314,16 +381,29 @@ function ProductGridInner() {
             <span className="attiz-mono text-[10px] sm:text-xs text-[#E63B2E] tracking-[0.25em] uppercase font-bold flex items-center gap-1.5 mb-1 sm:mb-2">
               <span className="w-1.5 h-1.5 rounded-full bg-[#E63B2E]" /> ATTIZ
             </span>
-            <h2 className="attiz-display text-3xl sm:text-6xl tracking-tight uppercase leading-none">
+            <h1 className="attiz-display text-3xl sm:text-6xl tracking-tight uppercase leading-none">
               {bannerTitle}
-            </h2>
+            </h1>
             <p className="hidden sm:block attiz-body text-sm text-black/85 mt-4 max-w-md font-light">
               Architected profiles engineered for comfort. Functional daily wear prioritizing modern ergonomics.
             </p>
           </div>
 
           {/* Filtering controls unified */}
-          <div className="flex flex-wrap items-center gap-3 mt-3 md:mt-0">
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 mt-3 md:mt-0">
+            <button
+              type="button"
+              onClick={() => setInStockOnly((prev) => !prev)}
+              aria-pressed={inStockOnly}
+              className={`px-3 py-2 sm:px-3.5 sm:py-2.5 border attiz-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-2 ${
+                inStockOnly
+                  ? 'bg-black text-[#FFCB05] border-black shadow-[2px_2px_0_0_#E63B2E]'
+                  : 'bg-black/5 text-black/85 border-black/10 hover:border-black'
+              }`}
+            >
+              <span className={`w-2 h-2 rounded-full ${inStockOnly ? 'bg-[#FFCB05]' : 'bg-emerald-600'}`} />
+              <span>In Stock Only</span>
+            </button>
             <div className="flex items-center gap-2 px-3 py-2 sm:px-4 sm:py-2.5 bg-black/5 border border-black/10">
               <SlidersHorizontal className="w-3.5 h-3.5 text-black/85" />
               <select
@@ -370,7 +450,7 @@ function ProductGridInner() {
                   onClick={() => handleSubcategoryTabClick(null)}
                   className={`px-3 py-1.5 attiz-mono text-[10px] font-bold tracking-wider uppercase transition-all duration-200 border rounded-none cursor-pointer ${!activeSubcategory
                     ? 'bg-black text-[#FFCB05] border-black shadow-[2px_2px_0_0_#111111] translate-x-[-1px] translate-y-[-1px]'
-                    : 'bg-white text-black/60 border-black/10 hover:border-black hover:text-black'
+                    : 'bg-white text-black/80 border-black/15 hover:border-black hover:text-black'
                     }`}
                 >
                   All {selectedCategory}
@@ -392,21 +472,61 @@ function ProductGridInner() {
                 })}
               </div>
             )}
+
+            {/* Quick Size Filter Chips */}
+            {availableSizes.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 border-t border-black/5 pt-3.5">
+                <span className="attiz-mono text-[9px] font-bold tracking-[0.2em] text-black/80 uppercase mr-1">
+                  Size:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedSize('ALL')}
+                  className={`px-2.5 py-1 attiz-mono text-[10px] font-bold tracking-wider uppercase border transition-all cursor-pointer ${
+                    selectedSize === 'ALL'
+                      ? 'bg-black text-[#FFCB05] border-black'
+                      : 'bg-white text-black/80 border-black/15 hover:border-black'
+                  }`}
+                >
+                  All
+                </button>
+                {availableSizes.map((sz) => {
+                  const isSizeActive = selectedSize === sz;
+                  return (
+                    <button
+                      type="button"
+                      key={sz}
+                      onClick={() => setSelectedSize(isSizeActive ? 'ALL' : sz)}
+                      className={`px-2.5 py-1 attiz-mono text-[10px] font-bold tracking-wider uppercase border transition-all cursor-pointer ${
+                        isSizeActive
+                          ? 'bg-black text-[#FFCB05] border-black shadow-[2px_2px_0_0_#E63B2E]'
+                          : 'bg-white text-black/85 border-black/15 hover:border-black'
+                      }`}
+                    >
+                      {sz}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
 
         {/* Filter Breadcrumbs */}
         {hasActiveFilter && (
-          <div className="mb-8 p-4 bg-black/[0.02] border border-black/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="mb-8 p-4 bg-black/[0.03] border border-black/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center flex-wrap gap-2 attiz-mono text-[11px] font-medium tracking-wide text-black/85">
               <span className="text-black/90">Active Scope:</span>
               <span className="text-black font-bold">{parentParam || 'All Collections'}</span>
               {secondaryParam && <><span className="text-black/90">→</span><span className="text-black font-bold">{secondaryParam}</span></>}
               {subcategoryParam && <><span className="text-black/90">→</span><span className="text-black font-bold">{subcategoryParam}</span></>}
-              <span className="ml-1 px-2 py-0.5 bg-black/5 text-[10px] text-black font-normal">{filteredProducts.length} items</span>
+              {qParam && <><span className="text-black/90">•</span><span className="text-black font-bold">&ldquo;{qParam}&rdquo;</span></>}
+              {selectedSize !== 'ALL' && <><span className="text-black/90">•</span><span className="text-black font-bold">Size {selectedSize}</span></>}
+              {inStockOnly && <><span className="text-black/90">•</span><span className="text-emerald-700 font-bold">In Stock</span></>}
+              <span className="ml-1 px-2 py-0.5 bg-black/10 text-[10px] text-black font-bold">{sortedProducts.length} items</span>
             </div>
             <button
-              onClick={() => router.push('/?parent=All+Collections')}
+              onClick={handleResetFilters}
               className="attiz-mono text-[10px] font-bold tracking-widest text-[#E63B2E] uppercase hover:underline cursor-pointer self-start sm:self-auto"
             >
               Reset Filters
@@ -415,20 +535,27 @@ function ProductGridInner() {
         )}
 
         {/* Product System Grid */}
-        {dbLoading ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
+        {isLoading ? (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-3 gap-y-10 sm:gap-x-6 sm:gap-y-16">
             {[...Array(8)].map((_, i) => (
-              <div key={i} className="flex flex-col space-y-4">
-                <div className="aspect-[3/4] bg-black/5 animate-pulse relative" />
-                <div className="h-4 bg-black/5 animate-pulse w-3/4" />
-                <div className="h-4 bg-black/5 animate-pulse w-1/4" />
+              <div key={i} className="flex flex-col space-y-3">
+                <div className="aspect-[3/4] bg-black/10 animate-pulse relative" />
+                <div className="h-4 bg-black/10 animate-pulse w-3/4" />
+                <div className="h-4 bg-black/10 animate-pulse w-1/3" />
               </div>
             ))}
           </div>
         ) : sortedProducts.length === 0 ? (
-          <div className="text-center py-32 border border-dashed border-black/10 bg-black/[0.01]">
-            <span className="attiz-mono text-black/85 text-xs font-bold tracking-widest uppercase block mb-2">Zero Results Found</span>
-            <p className="attiz-body text-sm text-black/85 font-light">Try adjusting your selected filters or categories.</p>
+          <div className="text-center py-24 sm:py-32 border-2 border-dashed border-black/15 bg-black/[0.02] px-4">
+            <span className="attiz-mono text-black text-xs font-bold tracking-widest uppercase block mb-2">Zero Results Found</span>
+            <p className="attiz-body text-sm text-black/80 font-light mb-5">Try adjusting your selected size, stock filter, or categories.</p>
+            <button
+              type="button"
+              onClick={handleResetFilters}
+              className="px-5 py-2.5 bg-black text-[#FFCB05] border-2 border-black attiz-mono text-[10px] font-bold tracking-widest uppercase hover:bg-[#E63B2E] hover:text-white transition-colors cursor-pointer"
+            >
+              Show All Products
+            </button>
           </div>
         ) : (
           <>
@@ -482,7 +609,7 @@ function ProductGridInner() {
 
                 return (
                   <div key={cardKey} className="group relative flex flex-col justify-between">
-                    <Link href={`/product/${product.id}${queryColor}`} className="flex flex-col h-full relative">
+                    <Link href={`/product/${product.slug || product.id}${queryColor}`} className="flex flex-col h-full relative">
 
                       {/* Media container */}
                       <div className="relative aspect-[3/4] bg-[#F0EDE6] overflow-hidden transition-all duration-500 ease-out group-hover:shadow-xl group-hover:shadow-black/5">
@@ -497,13 +624,28 @@ function ProductGridInner() {
                           sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
                         />
 
-                        {/* Floating Discount Badge */}
-                        {product.discount && product.discount > 0 && (
-                          <div className="absolute top-2 left-2 sm:top-4 sm:left-4 z-20 bg-black text-white px-1.5 py-0.5 sm:px-2.5 sm:py-1 attiz-mono text-[8px] sm:text-[9px] font-bold tracking-wider sm:tracking-widest uppercase">
-                            <span className="inline sm:hidden">-{product.discount}%</span>
-                            <span className="hidden sm:inline">Save {product.discount}%</span>
-                          </div>
-                        )}
+                        {/* Floating Discount / Stock Badges */}
+                        {(() => {
+                          const totalVariantStock = product.product_variants?.length
+                            ? product.product_variants.reduce((sum, v) => sum + Number(v.stock ?? 0), 0)
+                            : Number(product.stock ?? 1);
+                          if (totalVariantStock <= 0) {
+                            return (
+                              <div className="absolute top-2 left-2 sm:top-4 sm:left-4 z-20 bg-[#E63B2E] text-white px-1.5 py-0.5 sm:px-2.5 sm:py-1 attiz-mono text-[8px] sm:text-[9px] font-bold tracking-wider sm:tracking-widest uppercase">
+                                Sold Out
+                              </div>
+                            );
+                          }
+                          if (product.discount && product.discount > 0) {
+                            return (
+                              <div className="absolute top-2 left-2 sm:top-4 sm:left-4 z-20 bg-black text-white px-1.5 py-0.5 sm:px-2.5 sm:py-1 attiz-mono text-[8px] sm:text-[9px] font-bold tracking-wider sm:tracking-widest uppercase">
+                                <span className="inline sm:hidden">-{product.discount}%</span>
+                                <span className="hidden sm:inline">Save {product.discount}%</span>
+                              </div>
+                            );
+                          }
+                          return null;
+                        })()}
 
                         {/* Wishlist Button Core */}
                         <button
@@ -619,11 +761,11 @@ function ProductGridInner() {
                 {/* Desktop: full pill row + Prev/Next */}
                 <div className="hidden sm:flex items-center justify-between gap-6">
                   <div className="flex items-center gap-3">
-                    <span className="attiz-mono text-[9px] font-bold text-black/35 tracking-widest uppercase">
+                    <span className="attiz-mono text-[9px] font-bold text-black/65 tracking-widest uppercase">
                       Page {currentPage} of {totalPages}
                     </span>
                     <span className="w-px h-4 bg-black/15" />
-                    <span className="attiz-mono text-[9px] font-bold text-black/35 tracking-widest uppercase">
+                    <span className="attiz-mono text-[9px] font-bold text-black/65 tracking-widest uppercase">
                       {sortedProducts.length} Products
                     </span>
                   </div>
@@ -676,10 +818,10 @@ function ProductGridInner() {
   );
 }
 
-export default function ProductGrid() {
+export default function ProductGrid({ initialProducts, initialCategories }: ProductGridProps) {
   return (
     <Suspense fallback={null}>
-      <ProductGridInner />
+      <ProductGridInner initialProducts={initialProducts} initialCategories={initialCategories} />
     </Suspense>
   );
 }

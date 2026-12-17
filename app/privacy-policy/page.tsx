@@ -1,8 +1,13 @@
+import type { Metadata } from 'next';
 import React from 'react';
 import Link from 'next/link';
 import { Shield, Database, Share2, Lock, Eye, RefreshCw, Mail, UserCheck } from 'lucide-react';
 
-export const metadata = { title: 'Privacy Policy — ATTIZ' };
+export const metadata: Metadata = {
+  title: 'Privacy Policy',
+  description: 'Learn how ATTIZ® collects, uses, and protects your personal information and payment security.',
+  alternates: { canonical: '/privacy-policy' },
+};
 
 const Diamond = () => <span className="w-2 h-2 border-2 border-black bg-[#FFCB05] rotate-45 mt-1.5 shrink-0 inline-block" />;
 

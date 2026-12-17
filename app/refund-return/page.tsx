@@ -1,8 +1,13 @@
+import type { Metadata } from 'next';
 import React from 'react';
 import Link from 'next/link';
 import { XCircle, CheckSquare, Ban, AlertTriangle, ArrowLeftRight, CreditCard, Truck, ClipboardList, ShieldOff, Mail } from 'lucide-react';
 
-export const metadata = { title: 'Cancellation & Return Policy — ATTIZ' };
+export const metadata: Metadata = {
+  title: 'Cancellation & Return Policy',
+  description: 'Read the ATTIZ® cancellation, return, exchange, and refund policy for online and COD orders.',
+  alternates: { canonical: '/refund-return' },
+};
 
 const Diamond = () => <span className="w-2 h-2 border-2 border-black bg-[#FFCB05] rotate-45 mt-1.5 shrink-0 inline-block" />;
 

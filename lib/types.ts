@@ -30,6 +30,7 @@ export interface ProductVariantImage {
   id: string;
   variant_id: string;
   image_url: string;
+  alt_text?: string | null;
   sort_order?: number;
   created_at?: string;
 }
@@ -52,10 +53,16 @@ export interface ProductVariant {
 
 export interface Product {
   id: string;
+  slug?: string | null;
   title: string;
   description?: string;
   specifications?: string;
   wash_care?: string;
+  brand?: string | null;
+  is_active?: boolean;
+  seo_title?: string | null;
+  seo_description?: string | null;
+  updated_at?: string;
   category_id?: string | null;
   category_ids?: string[];
   created_at?: string;

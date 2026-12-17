@@ -632,7 +632,7 @@ export default function CheckoutPage() {
                 ? 'bg-black text-[#FFCB05] cursor-pointer'
                 : currentStep > 2
                   ? 'bg-black/5 text-black hover:bg-black/10 cursor-pointer'
-                  : 'text-black/30 cursor-not-allowed'
+                  : 'text-black/50 cursor-not-allowed'
                 }`}
             >
               <span className="shrink-0">{currentStep > 2 ? <Check className="w-3.5 h-3.5 text-black" /> : '2.'}</span>
@@ -645,7 +645,7 @@ export default function CheckoutPage() {
               disabled={currentStep < 3}
               className={`py-2 px-2 sm:px-3 text-xs attiz-mono uppercase font-bold tracking-wider flex items-center justify-center space-x-1.5 transition-colors ${currentStep === 3
                 ? 'bg-black text-[#FFCB05] cursor-pointer'
-                : 'text-black/30 cursor-not-allowed'
+                : 'text-black/50 cursor-not-allowed'
                 }`}
             >
               <span className="shrink-0">3.</span>
@@ -1275,10 +1275,10 @@ export default function CheckoutPage() {
         </div>
 
         {/* Security & Guarantees Footer */}
-        <div className="mt-8 pt-4 border-t border-black/10 flex flex-wrap items-center justify-center gap-6 text-[10px] attiz-mono text-black/60 uppercase tracking-wider">
+        <div className="mt-8 pt-4 border-t border-black/10 flex flex-wrap items-center justify-center gap-6 text-[10px] attiz-mono text-black/80 uppercase tracking-wider">
           <div className="flex items-center space-x-1.5">
-            <ShieldCheck className="w-4 h-4 text-green-600 shrink-0" />
-            <span>256-Bit SSL Encrypted</span>
+            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>256-Bit SSL &amp; Razorpay Verified</span>
           </div>
           <div className="flex items-center space-x-1.5">
             <Truck className="w-4 h-4 text-black shrink-0" />
