@@ -1240,7 +1240,7 @@ export default function CheckoutPage() {
 
           <div className="pt-4 mt-4 border-t border-slate-100 flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-            <span>256-Bit Encrypted · Payments powered by Razorpay</span>
+            <span>Payments powered by Razorpay</span>
           </div>
         </div>
       </div>

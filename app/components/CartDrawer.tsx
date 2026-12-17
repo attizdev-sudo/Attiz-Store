@@ -39,9 +39,9 @@ export default function CartDrawer() {
   const subtotal = cartItems.reduce((sum, item) => sum + (Number(item.price) || 0) * item.quantity, 0);
 
   const handleGoToCheckout = () => {
+    if (isNavigating) return;
     setIsNavigating(true);
     clearBuyNow();
-    setIsCartOpen(false);
     if (!user) {
       router.push('/login?redirect=/checkout');
     } else {
@@ -187,58 +187,47 @@ export default function CartDrawer() {
             )}
           </div>
 
-          {/* Footer Area — Compact & Space Efficient */}
+          {/* Footer Area — Clean & Minimal */}
           {cartItems.length > 0 && (
-            <div className="p-3.5 sm:p-4 border-t-2 border-black bg-[#FAF8F5] space-y-2.5 shrink-0">
-              <div className="space-y-1 text-[11px] attiz-mono">
-                <div className="flex justify-between items-center text-black/80 uppercase">
-                  <span>Subtotal</span>
-                  <span className="font-bold text-black">₹{subtotal.toLocaleString('en-IN')}</span>
+            <div className="p-4 border-t-2 border-black bg-[#FAF8F5] space-y-3 shrink-0">
+              <div className="space-y-1.5 text-[11px] attiz-mono">
+                <div className="flex justify-between items-center text-black/75 uppercase">
+                  <span>Shipping</span>
+                  <span className="font-bold text-emerald-700">FREE</span>
                 </div>
-                <div className="flex justify-between items-center text-black/80 uppercase">
-                  <span>Estimated Shipping</span>
-                  <span className="font-bold text-emerald-700">FREE PAN-INDIA</span>
-                </div>
-                <div className="pt-1.5 border-t border-black/10 flex justify-between items-center">
+                <div className="pt-2 border-t border-black/10 flex justify-between items-baseline">
                   <div>
-                    <span className="attiz-display text-xs sm:text-sm uppercase text-black font-bold block leading-none">Estimated Total</span>
-                    <span className="attiz-mono text-[8.5px] font-bold text-emerald-700 uppercase">Inclusive of all taxes</span>
+                    <span className="attiz-display text-sm uppercase text-black font-bold">Total</span>
+                    <span className="attiz-mono text-[9px] text-black/55 uppercase ml-1.5">Taxes included</span>
                   </div>
-                  <span className="attiz-mono text-base font-black text-[#E63B2E]">
+                  <span className="attiz-mono text-base font-black text-black">
                     ₹{subtotal.toLocaleString('en-IN')}
                   </span>
                 </div>
               </div>
 
-              <div className="flex items-center justify-center gap-2 py-1.5 px-2 bg-white border border-black/15 text-[9px] attiz-mono font-bold text-black/85 uppercase tracking-wider">
-                <Truck className="w-3.5 h-3.5 text-[#E63B2E] shrink-0" />
-                <span>30% Partial COD &amp; Instant UPI Available</span>
-              </div>
+              {/* Action Button */}
+              <button
+                onClick={handleGoToCheckout}
+                disabled={isNavigating}
+                className="w-full py-3 px-4 border-2 border-black bg-black text-[#FFCB05] hover:bg-[#E63B2E] hover:text-white transition-all text-xs attiz-mono font-black tracking-widest uppercase flex items-center justify-center space-x-2 cursor-pointer shadow-[2px_2px_0_0_#000] disabled:opacity-80"
+              >
+                {isNavigating ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FFCB05]" />
+                    <span>Opening Checkout...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Proceed to Checkout</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </>
+                )}
+              </button>
 
-              {/* Action Buttons */}
-              <div>
-                <button
-                  onClick={handleGoToCheckout}
-                  disabled={isNavigating}
-                  className="w-full py-2.5 px-3.5 border-2 border-black bg-black text-[#FFCB05] hover:bg-[#E63B2E] hover:text-white transition-all text-xs attiz-mono font-black tracking-widest uppercase flex items-center justify-center space-x-2 cursor-pointer shadow-[2px_2px_0_0_#000] disabled:opacity-80"
-                >
-                  {isNavigating ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FFCB05]" />
-                      <span>Redirecting...</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>Proceed to Checkout</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </>
-                  )}
-                </button>
-              </div>
-
-              <div className="flex items-center justify-center space-x-1.5 text-[9px] attiz-mono text-black/80 uppercase tracking-widest">
+              <div className="flex items-center justify-center space-x-1.5 text-[9.5px] attiz-mono text-black/65 uppercase tracking-widest">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                <span>256-Bit SSL Encrypted Checkout</span>
+                <span>Safe &amp; Secure Checkout</span>
               </div>
             </div>
           )}
