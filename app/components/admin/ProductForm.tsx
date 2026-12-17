@@ -2,12 +2,13 @@
 
 import React, { useEffect, useState } from 'react';
 import {
-  Upload, Star, Trash2, ArrowLeft, ArrowRight, X, Check, Eye
+  Upload, Star, Trash2, ArrowLeft, ArrowRight, X, Check, Eye, Globe, Sparkles
 } from 'lucide-react';
 import Image from 'next/image';
 import { useStore } from '@/context/StoreContext';
 import { SafeImage } from '@/app/components/SafeImage';
 import { uploadImage, deleteImage, deleteImages } from '@/lib/db';
+import { slugify } from '@/lib/slug';
 import type { Product } from '@/lib/types';
 import ProductPreviewCard from './ProductPreviewCard';
 
@@ -81,6 +82,9 @@ export default function ProductForm({
   // 1. Product fields
   const [productData, setProductData] = useState({
     title: '',
+    slug: '',
+    seo_title: '',
+    seo_description: '',
     description: '',
     specifications: '',
     wash_care: '',
@@ -88,6 +92,7 @@ export default function ProductForm({
     split_variants: false,
     is_couple_product: false,
   });
+  const [slugTouched, setSlugTouched] = useState(false);
 
   // 2. Active sizes & colors list
   const [colors, setColors] = useState<string[]>(['Black', 'Dark Wine', 'Teal']);
@@ -125,6 +130,9 @@ export default function ProductForm({
     if (editingProduct) {
       setProductData({
         title: editingProduct.title || '',
+        slug: editingProduct.slug || '',
+        seo_title: editingProduct.seo_title || '',
+        seo_description: editingProduct.seo_description || '',
         description: editingProduct.description || '',
         specifications: editingProduct.specifications || '',
         wash_care: editingProduct.wash_care || '',
@@ -132,6 +140,7 @@ export default function ProductForm({
         split_variants: editingProduct.split_variants || false,
         is_couple_product: editingProduct.is_couple_product || false,
       });
+      setSlugTouched(Boolean(editingProduct.slug));
 
       const variants = editingProduct.product_variants || [];
       const firstVar = variants[0];
@@ -191,6 +200,9 @@ export default function ProductForm({
     } else {
       setProductData({
         title: '',
+        slug: '',
+        seo_title: '',
+        seo_description: '',
         description: '',
         specifications: '',
         wash_care: '',
@@ -198,6 +210,7 @@ export default function ProductForm({
         split_variants: false,
         is_couple_product: false,
       });
+      setSlugTouched(false);
       setDefaultPrice('799');
       setDefaultDiscount('0');
       setDefaultStock('100');
@@ -512,6 +525,9 @@ export default function ProductForm({
 
       const productPayload = {
         title: productData.title.trim(),
+        slug: productData.slug.trim() ? slugify(productData.slug) : null,
+        seo_title: productData.seo_title.trim() || null,
+        seo_description: productData.seo_description.trim() || null,
         description: productData.description.trim(),
         specifications: productData.specifications.trim(),
         wash_care: productData.wash_care.trim(),
@@ -581,7 +597,11 @@ export default function ProductForm({
       onClose();
     } catch (err: any) {
       console.error(err);
-      setErrorMsg(err.message || 'Failed to save product configurations.');
+      setErrorMsg(
+        typeof err === 'string'
+          ? err
+          : err?.message || 'Failed to save product configurations.'
+      );
     } finally {
       setIsSubmitting(false);
       setSubmitStatus('');
@@ -685,9 +705,14 @@ export default function ProductForm({
                 required
                 disabled={isSubmitting}
                 value={productData.title}
-                onChange={(e) =>
-                  setProductData((p) => ({ ...p, title: e.target.value }))
-                }
+                onChange={(e) => {
+                  const nextTitle = e.target.value;
+                  setProductData((p) => ({
+                    ...p,
+                    title: nextTitle,
+                    slug: !slugTouched ? slugify(nextTitle) : p.slug,
+                  }));
+                }}
                 className={inputCls}
                 placeholder="e.g. Premium Cotton Polo"
               />
@@ -1296,6 +1321,151 @@ export default function ProductForm({
               />
             </div>
             
+            {/* SEO & Search Engine Optimization */}
+            <div className="bg-brand-cream/10 border border-brand-cream-dark rounded-lg p-4 space-y-4 mt-4">
+              <div className="flex items-center justify-between gap-2 border-b border-brand-cream-dark/60 pb-2.5">
+                <div className="flex items-center gap-2">
+                  <Globe className="w-4 h-4 text-brand-brown shrink-0" />
+                  <div>
+                    <h5 className="text-[11px] font-bold text-brand-dark uppercase tracking-wider">
+                      SEO &amp; Custom Product URL
+                    </h5>
+                    <p className="text-[9px] text-brand-dark/55 uppercase tracking-wider font-sans">
+                      Optional fields powering clean URLs, Google search snippets &amp; sitemap.xml
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={isSubmitting || !productData.title.trim()}
+                  onClick={() => {
+                    const generatedSlug = slugify(productData.title);
+                    setSlugTouched(true);
+                    setProductData((p) => ({
+                      ...p,
+                      slug: generatedSlug,
+                      seo_title: p.seo_title || p.title.trim().slice(0, 60),
+                      seo_description:
+                        p.seo_description || p.description.trim().slice(0, 155),
+                    }));
+                  }}
+                  className="px-2.5 py-1.5 bg-white border border-brand-cream-dark hover:border-brand-brown text-brand-dark text-[9px] font-bold uppercase tracking-wider rounded flex items-center gap-1 cursor-pointer disabled:opacity-40 shrink-0"
+                >
+                  <Sparkles className="w-3 h-3 text-brand-brown" />
+                  <span>Auto-fill from Product</span>
+                </button>
+              </div>
+
+              <div className="flex flex-col">
+                <div className="flex items-center justify-between mb-1">
+                  <label className={labelCls + ' mb-0'}>URL Slug</label>
+                  <span className="text-[9px] text-brand-dark/50 font-mono">
+                    {productData.slug
+                      ? `/product/${slugify(productData.slug)}`
+                      : 'Blank = uses UUID'}
+                  </span>
+                </div>
+                <div className="flex items-center border border-brand-cream-dark rounded bg-white overflow-hidden focus-within:border-brand-brown">
+                  <span className="px-2.5 py-2 bg-brand-cream/25 border-r border-brand-cream-dark text-[10px] font-mono text-brand-dark/60 shrink-0 select-none">
+                    /product/
+                  </span>
+                  <input
+                    type="text"
+                    disabled={isSubmitting}
+                    value={productData.slug}
+                    onChange={(e) => {
+                      setSlugTouched(true);
+                      setProductData((p) => ({
+                        ...p,
+                        slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]+/g, '-'),
+                      }));
+                    }}
+                    onBlur={(e) => {
+                      const cleaned = slugify(e.target.value);
+                      if (cleaned !== e.target.value) {
+                        setProductData((p) => ({ ...p, slug: cleaned }));
+                      }
+                    }}
+                    className="px-3 py-2 text-xs bg-white outline-none font-mono w-full disabled:opacity-50"
+                    placeholder="oversized-graphic-streetwear-tshirt"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-col">
+                <div className="flex items-center justify-between mb-1">
+                  <label className={labelCls + ' mb-0'}>SEO Title</label>
+                  <span
+                    className={`text-[9px] font-mono font-bold ${
+                      productData.seo_title.length > 60
+                        ? 'text-amber-700'
+                        : 'text-brand-dark/50'
+                    }`}
+                  >
+                    {productData.seo_title.length} / 60 recommended
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  disabled={isSubmitting}
+                  maxLength={120}
+                  value={productData.seo_title}
+                  onChange={(e) =>
+                    setProductData((p) => ({ ...p, seo_title: e.target.value }))
+                  }
+                  className={inputCls}
+                  placeholder={productData.title || 'e.g. Oversized Graphic Streetwear Tee'}
+                />
+              </div>
+
+              <div className="flex flex-col">
+                <div className="flex items-center justify-between mb-1">
+                  <label className={labelCls + ' mb-0'}>SEO Meta Description</label>
+                  <span
+                    className={`text-[9px] font-mono font-bold ${
+                      productData.seo_description.length > 160
+                        ? 'text-amber-700'
+                        : 'text-brand-dark/50'
+                    }`}
+                  >
+                    {productData.seo_description.length} / 160 recommended
+                  </span>
+                </div>
+                <textarea
+                  disabled={isSubmitting}
+                  maxLength={320}
+                  value={productData.seo_description}
+                  onChange={(e) =>
+                    setProductData((p) => ({
+                      ...p,
+                      seo_description: e.target.value,
+                    }))
+                  }
+                  className={inputCls + ' h-16 resize-none'}
+                  placeholder="Concise summary for Google search results highlighting fabric GSM, fit, and style..."
+                />
+              </div>
+
+              {/* Live Google Search Snippet Preview */}
+              <div className="bg-white border border-brand-cream-dark/70 rounded p-3 space-y-1">
+                <span className="text-[8.5px] font-bold uppercase tracking-widest text-brand-dark/45 block">
+                  Live Google Search Preview
+                </span>
+                <p className="text-[11px] font-mono text-emerald-700 truncate">
+                  https://www.attiz.in/product/
+                  {slugify(productData.slug) || editingProduct?.id || 'product-slug'}
+                </p>
+                <p className="text-sm font-semibold text-[#1a0dab] leading-snug line-clamp-1">
+                  {productData.seo_title.trim() || productData.title.trim() || 'Product Title'} | ATTIZ®
+                </p>
+                <p className="text-[11px] text-black/70 leading-relaxed line-clamp-2">
+                  {productData.seo_description.trim() ||
+                    productData.description.trim() ||
+                    'Shop premium unisex streetwear and heavy-GSM apparel crafted in India at ATTIZ®.'}
+                </p>
+              </div>
+            </div>
+
             <div className="flex items-center space-x-3 bg-brand-cream/15 p-4 border border-brand-cream-dark rounded-lg mt-4">
               <input
                 type="checkbox"

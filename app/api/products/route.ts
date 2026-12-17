@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { supabase } from '@/lib/db';
 import { getSessionCookieFromHeaders, verifySession } from '@/lib/session';
+import { normalizeSeoText } from '@/lib/slug';
+import { resolveUniqueProductSlug } from '@/lib/slug-server';
 
 /** GET /api/products — list all products */
 export async function GET() {
@@ -62,6 +64,17 @@ export async function POST(request: Request) {
       product.category_id = category_ids[0];
     } else {
       product.category_id = null;
+    }
+
+    // Normalize optional SEO fields & ensure unique URL slug
+    if ('slug' in product) {
+      product.slug = await resolveUniqueProductSlug(product.slug);
+    }
+    if ('seo_title' in product) {
+      product.seo_title = normalizeSeoText(product.seo_title);
+    }
+    if ('seo_description' in product) {
+      product.seo_description = normalizeSeoText(product.seo_description);
     }
 
     // 1. Insert product
