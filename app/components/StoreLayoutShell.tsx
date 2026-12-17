@@ -11,15 +11,17 @@ import RouteProgressBar from '@/app/components/RouteProgressBar';
 export default function StoreLayoutShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isAdminPath = pathname.startsWith('/admin');
+  const isCheckoutPath = pathname.startsWith('/checkout');
+  const hideChrome = isAdminPath || isCheckoutPath;
 
   return (
     <div className="flex flex-col min-h-screen bg-[#FAF8F5]">
       <RouteProgressBar />
-      {!isAdminPath && <Navbar />}
+      {!hideChrome && <Navbar />}
       <main className="flex-grow">{children}</main>
-      {!isAdminPath && <Footer />}
-      {!isAdminPath && <CartDrawer />}
-      {!isAdminPath && <FloatingWidgets />}
+      {!hideChrome && <Footer />}
+      {!hideChrome && <CartDrawer />}
+      {!hideChrome && <FloatingWidgets />}
     </div>
   );
 }

@@ -9,7 +9,7 @@ import { useAuth } from '@/context/AuthContext';
 import { SafeImage } from '@/app/components/SafeImage';
 
 export default function CartDrawer() {
-  const { cartItems, isCartOpen, setIsCartOpen, updateQuantity, removeFromCart } = useCart();
+  const { cartItems, isCartOpen, setIsCartOpen, clearBuyNow, updateQuantity, removeFromCart } = useCart();
   const { user } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
@@ -40,8 +40,9 @@ export default function CartDrawer() {
 
   const handleGoToCheckout = () => {
     setIsNavigating(true);
+    clearBuyNow();
+    setIsCartOpen(false);
     if (!user) {
-      setIsCartOpen(false);
       router.push('/login?redirect=/checkout');
     } else {
       router.push('/checkout');
@@ -237,7 +238,7 @@ export default function CartDrawer() {
 
               <div className="flex items-center justify-center space-x-1.5 text-[9px] attiz-mono text-black/80 uppercase tracking-widest">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                <span>256-Bit Encrypted Razorpay Checkout</span>
+                <span>256-Bit SSL Encrypted Checkout</span>
               </div>
             </div>
           )}

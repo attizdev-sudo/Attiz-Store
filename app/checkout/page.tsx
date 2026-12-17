@@ -1,32 +1,28 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  Check,
   ArrowLeft,
-  ArrowRight,
+  ChevronRight,
+  ChevronDown,
   ShieldCheck,
-  Phone,
   MapPin,
-  CreditCard,
-  Truck,
   Plus,
-  User,
   CheckCircle2,
-  Lock,
   AlertCircle,
-  FileText,
   Edit2,
-  Percent
+  Loader2,
+  Tag,
+  Truck,
+  Check,
+  X,
 } from 'lucide-react';
 import { SafeImage } from '@/app/components/SafeImage';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import AttizLoader from '@/app/components/AttizLoader';
-import type { CartItem } from '@/lib/types';
 
 const INDIAN_STATES = [
   'Andhra Pradesh',
@@ -80,6 +76,8 @@ interface SavedAddress {
   is_default?: boolean;
 }
 
+type CheckoutStep = 'contact' | 'address' | 'payment';
+
 export default function CheckoutPage() {
   const { cartItems, buyNowItem, clearCart, clearBuyNow, isHydrated } = useCart();
   const { user, sessionLoading, updateUserPhone } = useAuth();
@@ -87,14 +85,13 @@ export default function CheckoutPage() {
 
   const checkoutItems = buyNowItem ? [buyNowItem] : cartItems;
 
-  // Timeline Stepper State: 1 = Address & Contact, 2 = Order Summary, 3 = Payment Method
-  const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1);
+  const [step, setStep] = useState<CheckoutStep>('contact');
+  const [isSummaryExpanded, setIsSummaryExpanded] = useState(false);
 
-  // Address & Contact State
-  const [phone, setPhone] = useState('');
-  const [updateProfilePhone, setUpdateProfilePhone] = useState(true);
   const [savedAddresses, setSavedAddresses] = useState<SavedAddress[]>([]);
   const [selectedAddressId, setSelectedAddressId] = useState<string>('new');
+  const [showAddressForm, setShowAddressForm] = useState(true);
+  const [isAddressLoading, setIsAddressLoading] = useState(true);
 
   const [addressForm, setAddressForm] = useState({
     recipientName: '',
@@ -107,112 +104,75 @@ export default function CheckoutPage() {
     country: 'India',
   });
   const [saveAddressToBook, setSaveAddressToBook] = useState(true);
-  const [step1Error, setStep1Error] = useState('');
+  const [formError, setFormError] = useState('');
   const [isPincodeLoading, setIsPincodeLoading] = useState(false);
 
-  // Phone Input Sanitizer (Removes +91 and non-digits, max 10)
+  // Payment State (Default & recommend Full Online UPI/Cards)
+  const [paymentMethod, setPaymentMethod] = useState<'Partial_COD' | 'Online'>('Online');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [checkoutError, setCheckoutError] = useState('');
+  const [orderSuccess, setOrderSuccess] = useState<{ orderNumber: string } | null>(null);
+
   const stripCountryCode = (p?: string) => {
     if (!p) return '';
     return p.replace(/^\+?91[\s-]?/, '').replace(/\D/g, '').slice(0, 10);
   };
 
-  const handlePhoneChange = (val: string, target: 'profile' | 'form') => {
-    const numericVal = stripCountryCode(val);
-    if (target === 'profile') {
-      setPhone(numericVal);
-      setAddressForm((prev) => ({ ...prev, phone: numericVal }));
-    } else {
-      setAddressForm((prev) => ({ ...prev, phone: numericVal }));
-    }
-  };
+  // Pricing & Savings across all checkout items
+  const subtotal = checkoutItems.reduce(
+    (sum, item) => sum + (Number(item.price) || 0) * item.quantity,
+    0
+  );
+  const totalMrp = checkoutItems.reduce((sum, item) => {
+    const unitPrice = Number(item.price) || 0;
+    const rawMrp = Number((item as any).original_mrp) || 0;
+    const gst = Number((item as any).gst_rate) || 0;
+    const mrpInclGst = rawMrp > 0 ? Math.round(rawMrp * (1 + gst / 100)) : unitPrice;
+    return sum + Math.max(mrpInclGst, unitPrice) * item.quantity;
+  }, 0);
+  const totalSaved = Math.max(0, totalMrp - subtotal);
 
-  // PIN Code Sanitizer & Auto State/City Lookup
-  const handlePincodeChange = async (val: string) => {
-    const numericVal = val.replace(/\D/g, '').slice(0, 6);
-    setAddressForm((prev) => ({ ...prev, postalCode: numericVal }));
-
-    if (numericVal.length === 6) {
-      setIsPincodeLoading(true);
-      try {
-        const res = await fetch(`https://api.postalpincode.in/pincode/${numericVal}`);
-        const data = await res.json();
-        if (data && data[0]?.Status === 'Success' && data[0]?.PostOffice?.length > 0) {
-          const postOffice = data[0].PostOffice[0];
-          const matchedState = INDIAN_STATES.find(
-            (s) => s.toLowerCase() === postOffice.State.toLowerCase()
-          ) || postOffice.State;
-
-          setAddressForm((prev) => ({
-            ...prev,
-            city: prev.city || postOffice.District || postOffice.Name || '',
-            state: matchedState || prev.state,
-          }));
-        }
-      } catch (err) {
-        console.warn('Pincode auto-lookup error:', err);
-      } finally {
-        setIsPincodeLoading(false);
-      }
-    }
-  };
-
-  // Payment Method State
-  const [paymentMethod, setPaymentMethod] = useState<'Partial_COD' | 'Online'>('Partial_COD');
-
-  // Submit State
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [checkoutError, setCheckoutError] = useState('');
-  const [orderSuccess, setOrderSuccess] = useState<{ orderNumber: string } | null>(null);
-
-  // Pricing calculations
-  const subtotal = checkoutItems.reduce((sum, item) => sum + (Number(item.price) || 0) * item.quantity, 0);
-  const shippingCharge = 0;
   const grandTotal = subtotal;
-  const partialAdvanceAmount = Math.round(grandTotal * 0.30);
+  const partialAdvanceAmount = Math.round(grandTotal * 0.3);
   const remainingCodAmount = grandTotal - partialAdvanceAmount;
+  const dueNowAmount = paymentMethod === 'Partial_COD' ? partialAdvanceAmount : grandTotal;
+  const totalUnits = checkoutItems.reduce((sum, item) => sum + item.quantity, 0);
 
-  // Dynamic Delivery Date Range Calculation (Current Date + 4 days to Current Date + 8 days)
   const deliveryRange = React.useMemo(() => {
     const today = new Date();
-    const startDate = new Date(today);
-    startDate.setDate(today.getDate() + 4);
-
-    const endDate = new Date(today);
-    endDate.setDate(today.getDate() + 8);
-
-    const formatDate = (d: Date) => `${d.getDate()}-${d.getMonth() + 1}-${d.getFullYear()}`;
-
-    return {
-      start: formatDate(startDate),
-      end: formatDate(endDate),
-    };
+    const start = new Date(today);
+    start.setDate(today.getDate() + 4);
+    const end = new Date(today);
+    end.setDate(today.getDate() + 8);
+    const fmt = (d: Date) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+    return { start: fmt(start), end: fmt(end) };
   }, []);
 
-  // Protect route & prefill user details
-  useEffect(() => {
-    if (!sessionLoading) {
-      if (!user) {
-        router.push('/login?redirect=/checkout');
-        return;
-      }
-      const cleanUserPhone = stripCountryCode(user.phone);
-      setPhone(cleanUserPhone);
-      setAddressForm((prev) => ({
-        ...prev,
-        recipientName: `${user.first_name || ''} ${user.last_name || ''}`.trim(),
-        phone: cleanUserPhone,
-      }));
-      fetchAddresses();
-    }
-  }, [user, sessionLoading, router]);
+  const populateFormWithSavedAddress = (addr: SavedAddress) => {
+    const cleanPhone = stripCountryCode(addr.phone) || stripCountryCode(user?.phone);
+    setAddressForm({
+      recipientName: addr.recipient_name,
+      phone: cleanPhone,
+      addressLine1: addr.address_line1,
+      addressLine2: addr.address_line2 || '',
+      city: addr.city,
+      state: addr.state,
+      postalCode: addr.postal_code,
+      country: addr.country || 'India',
+    });
+  };
 
-  // Scroll to top of viewport when switching checkout steps
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [currentStep]);
+  const isPhoneValid = (p: string) => /^[6-9]\d{9}$/.test(p.trim());
 
-  // Fetch user addresses
-  const fetchAddresses = async () => {
+  const isAddressValid = () =>
+    addressForm.recipientName.trim().length >= 3 &&
+    addressForm.addressLine1.trim().length >= 10 &&
+    /^\d{6}$/.test(addressForm.postalCode.trim()) &&
+    addressForm.city.trim().length > 0 &&
+    addressForm.state.trim().length > 0;
+
+  const fetchAddresses = async (initialPhone: string) => {
+    setIsAddressLoading(true);
     try {
       const res = await fetch('/api/user/addresses');
       if (res.ok) {
@@ -224,102 +184,130 @@ export default function CheckoutPage() {
           const defaultAddr = addrs.find((a) => a.is_default) || addrs[0];
           setSelectedAddressId(defaultAddr.id);
           populateFormWithSavedAddress(defaultAddr);
+          setShowAddressForm(false);
 
-          // If user has saved phone & valid saved address, jump directly to Step 2: Order Summary
-          const userHasPhone = Boolean((user?.phone && stripCountryCode(user.phone).length >= 10) || (defaultAddr.phone && stripCountryCode(defaultAddr.phone).length >= 10));
-          const userHasAddress = Boolean(defaultAddr.address_line1 && defaultAddr.city && defaultAddr.state && defaultAddr.postal_code);
+          const resolvedPhone = stripCountryCode(defaultAddr.phone) || initialPhone;
+          const validSavedAddress = Boolean(
+            defaultAddr.recipient_name?.trim().length >= 3 &&
+              defaultAddr.address_line1?.trim().length >= 10 &&
+              /^\d{6}$/.test(defaultAddr.postal_code || '') &&
+              defaultAddr.city &&
+              defaultAddr.state
+          );
 
-          if (userHasPhone && userHasAddress) {
-            setCurrentStep(2);
+          if (isPhoneValid(resolvedPhone) && validSavedAddress) {
+            setStep('payment');
+          } else if (isPhoneValid(resolvedPhone)) {
+            setStep('address');
+            setShowAddressForm(!validSavedAddress);
+          } else {
+            setStep('contact');
+          }
+        } else {
+          setSelectedAddressId('new');
+          setShowAddressForm(true);
+          if (isPhoneValid(initialPhone)) {
+            setStep('address');
+          } else {
+            setStep('contact');
           }
         }
       }
     } catch {
       /* ignore */
+    } finally {
+      setIsAddressLoading(false);
     }
   };
 
-  const populateFormWithSavedAddress = (addr: SavedAddress) => {
-    const cleanPhone = stripCountryCode(addr.phone);
-    setAddressForm({
-      recipientName: addr.recipient_name,
-      phone: cleanPhone,
-      addressLine1: addr.address_line1,
-      addressLine2: addr.address_line2 || '',
-      city: addr.city,
-      state: addr.state,
-      postalCode: addr.postal_code,
-      country: addr.country || 'India',
-    });
-    if (addr.phone) setPhone(cleanPhone);
-  };
+  useEffect(() => {
+    if (!sessionLoading) {
+      if (!user) {
+        router.push('/login?redirect=/checkout');
+        return;
+      }
+      const cleanUserPhone = stripCountryCode(user.phone);
+      setAddressForm((prev) => ({
+        ...prev,
+        recipientName:
+          prev.recipientName ||
+          `${user.first_name || ''} ${user.last_name || ''}`.trim(),
+        phone: prev.phone || cleanUserPhone,
+      }));
+      fetchAddresses(cleanUserPhone);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, sessionLoading, router]);
 
-  const handleSelectSavedAddress = (addrId: string) => {
-    setSelectedAddressId(addrId);
-    if (addrId === 'new') {
-      const cleanUserPhone = stripCountryCode(phone || user?.phone);
-      setAddressForm({
-        recipientName: `${user?.first_name || ''} ${user?.last_name || ''}`.trim(),
-        phone: cleanUserPhone,
-        addressLine1: '',
-        addressLine2: '',
-        city: '',
-        state: '',
-        postalCode: '',
-        country: 'India',
-      });
-    } else {
-      const found = savedAddresses.find((a) => a.id === addrId);
-      if (found) populateFormWithSavedAddress(found);
+  const handlePincodeChange = async (val: string) => {
+    const numericVal = val.replace(/\D/g, '').slice(0, 6);
+    setAddressForm((prev) => ({ ...prev, postalCode: numericVal }));
+    if (formError) setFormError('');
+
+    if (numericVal.length === 6) {
+      setIsPincodeLoading(true);
+      try {
+        const res = await fetch(`https://api.postalpincode.in/pincode/${numericVal}`);
+        const data = await res.json();
+        if (data && data[0]?.Status === 'Success' && data[0]?.PostOffice?.length > 0) {
+          const postOffice = data[0].PostOffice[0];
+          const matchedState =
+            INDIAN_STATES.find((s) => s.toLowerCase() === postOffice.State.toLowerCase()) ||
+            postOffice.State;
+          const resolvedCity = postOffice.District || postOffice.Name || '';
+
+          setAddressForm((prev) => ({
+            ...prev,
+            city: resolvedCity || prev.city,
+            state: matchedState || prev.state,
+          }));
+        }
+      } catch (err) {
+        console.warn('Pincode auto-lookup error:', err);
+      } finally {
+        setIsPincodeLoading(false);
+      }
     }
   };
 
-  // Handler for Step 1 (Address & Phone) -> Step 2 (Order Summary)
-  const handleProceedFromStep1 = async (e: React.FormEvent) => {
+  const handleContactContinue = async (e: React.FormEvent) => {
     e.preventDefault();
-    setStep1Error('');
-
-    const cleanPhone = phone.trim() || addressForm.phone.trim();
-    if (!cleanPhone || cleanPhone.length < 10 || !/^[6-9]\d{9}$/.test(cleanPhone)) {
-      setStep1Error('Please enter a valid 10-digit Indian mobile number (starting with 6, 7, 8, or 9).');
+    setFormError('');
+    const cleanPhone = addressForm.phone.trim();
+    if (!isPhoneValid(cleanPhone)) {
+      setFormError('Please enter a valid 10-digit Indian mobile number.');
       return;
     }
-
-    if (addressForm.recipientName.trim().length < 3) {
-      setStep1Error('Recipient name must be at least 3 characters long.');
-      return;
-    }
-
-    if (addressForm.addressLine1.trim().length < 10) {
-      setStep1Error('Street Address Line 1 must be at least 10 characters (include house/flat no., street, and area) for courier dispatch.');
-      return;
-    }
-
-    if (!/^\d{6}$/.test(addressForm.postalCode.trim())) {
-      setStep1Error('PIN code must be a valid 6-digit number.');
-      return;
-    }
-
-    if (
-      !addressForm.recipientName.trim() ||
-      !addressForm.addressLine1.trim() ||
-      !addressForm.city.trim() ||
-      !addressForm.state.trim() ||
-      !addressForm.postalCode.trim()
-    ) {
-      setStep1Error('Please fill in all required address fields.');
-      return;
-    }
-
-    // Update phone in profile if requested
-    if (updateProfilePhone && user && cleanPhone !== user.phone) {
+    if (user && cleanPhone !== stripCountryCode(user.phone)) {
       await updateUserPhone(cleanPhone);
     }
+    setStep('address');
+  };
 
-    // Update existing saved address in DB if user modified any field
-    if (selectedAddressId && selectedAddressId !== 'new' && user) {
+  const handleAddressContinue = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError('');
+
+    if (!/^\d{6}$/.test(addressForm.postalCode.trim())) {
+      setFormError('Please enter a valid 6-digit PIN code.');
+      return;
+    }
+    if (addressForm.recipientName.trim().length < 3) {
+      setFormError('Full name must be at least 3 characters.');
+      return;
+    }
+    if (addressForm.addressLine1.trim().length < 10) {
+      setFormError('Please enter flat/house no., building & street (min 10 characters).');
+      return;
+    }
+    if (!addressForm.city.trim() || !addressForm.state.trim()) {
+      setFormError('Please enter your city and select a state.');
+      return;
+    }
+
+    if (selectedAddressId !== 'new' && showAddressForm && user) {
       try {
-        const updateRes = await fetch('/api/user/addresses', {
+        const res = await fetch('/api/user/addresses', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -334,34 +322,27 @@ export default function CheckoutPage() {
             country: addressForm.country.trim(),
           }),
         });
-
-        if (updateRes.ok) {
-          const updatedJson = await updateRes.json();
-          if (updatedJson.address) {
+        if (res.ok) {
+          const json = await res.json();
+          if (json.address) {
             setSavedAddresses((prev) =>
-              prev.map((a) => (a.id === selectedAddressId ? updatedJson.address : a))
+              prev.map((a) => (a.id === selectedAddressId ? json.address : a))
             );
           }
         }
-      } catch (err) {
-        console.warn('Error updating saved address:', err);
+      } catch {
+        /* ignore */
       }
+      setShowAddressForm(false);
     }
 
-    setCurrentStep(2);
+    setStep('payment');
   };
 
-  // Handler for Step 2 (Order Summary) -> Step 3 (Payment)
-  const handleProceedFromStep2 = () => {
-    setCurrentStep(3);
-  };
-
-  // Helper to dynamically load Razorpay Checkout JS SDK
   const loadRazorpayScript = (): Promise<boolean> => {
     return new Promise((resolve) => {
       if (typeof window === 'undefined') return resolve(false);
       if ((window as any).Razorpay) return resolve(true);
-
       const script = document.createElement('script');
       script.src = 'https://checkout.razorpay.com/v1/checkout.js';
       script.onload = () => resolve(true);
@@ -370,21 +351,34 @@ export default function CheckoutPage() {
     });
   };
 
-  // Final Order Submit Handler (COD + Razorpay Online Payment)
-  const handlePlaceOrder = async () => {
-    if (!user) return;
+  const handlePayNow = async () => {
+    if (!user || isSubmitting) return;
     setCheckoutError('');
+
+    if (!isPhoneValid(addressForm.phone)) {
+      setStep('contact');
+      setFormError('Please enter a valid 10-digit mobile number.');
+      return;
+    }
+    if (!isAddressValid()) {
+      setStep('address');
+      setShowAddressForm(true);
+      setFormError('Please complete your delivery address.');
+      return;
+    }
+
     setIsSubmitting(true);
+    const cleanPhone = addressForm.phone.trim();
 
     const basePayload = {
       userId: user.id,
-      phone: phone.trim() || addressForm.phone.trim(),
-      updateUserPhone: updateProfilePhone,
+      phone: cleanPhone,
+      updateUserPhone: true,
       saveAddress: selectedAddressId === 'new' && saveAddressToBook,
       paymentMethod,
       shippingDetails: {
         recipientName: addressForm.recipientName.trim(),
-        phone: addressForm.phone.trim() || phone.trim(),
+        phone: cleanPhone,
         addressLine1: addressForm.addressLine1.trim(),
         addressLine2: addressForm.addressLine2.trim(),
         city: addressForm.city.trim(),
@@ -406,26 +400,23 @@ export default function CheckoutPage() {
       })),
       pricing: {
         subtotal,
-        shippingCharge,
+        shippingCharge: 0,
         tax: 0,
         discount: 0,
         totalPrice: grandTotal,
       },
     };
 
-    // RAZORPAY PAYMENT FLOW (PARTIAL COD 30% ADVANCE OR FULL 100% ONLINE)
     try {
       const isPartial = paymentMethod === 'Partial_COD';
-      const chargeAmount = isPartial ? partialAdvanceAmount : grandTotal;
 
       const scriptLoaded = await loadRazorpayScript();
       if (!scriptLoaded) {
         setIsSubmitting(false);
-        setCheckoutError('Unable to load Razorpay payment gateway. Please check your internet connection.');
+        setCheckoutError('Unable to load payment window. Check your connection.');
         return;
       }
 
-      // Step A: Create Razorpay Order ID on server (amount computed server-side from cartItems)
       const createRzpRes = await fetch('/api/razorpay/create-order', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -438,30 +429,26 @@ export default function CheckoutPage() {
       const createRzpJson = await createRzpRes.json();
       if (!createRzpRes.ok || !createRzpJson.razorpayOrderId) {
         setIsSubmitting(false);
-        setCheckoutError(createRzpJson.error || 'Failed to initiate Razorpay payment.');
+        setCheckoutError(createRzpJson.error || 'Failed to initiate payment.');
         return;
       }
 
-      // Step B: Open Razorpay Modal
       const options = {
         key: createRzpJson.keyId,
         amount: createRzpJson.amount,
         currency: createRzpJson.currency || 'INR',
-        name: 'ATTIZ STORE',
+        name: 'ATTIZ®',
         description: isPartial
-          ? `30% Advance (₹${partialAdvanceAmount}) for COD Order • Balance ₹${remainingCodAmount} on delivery`
-          : `Full Order Payment (${checkoutItems.length} ${checkoutItems.length === 1 ? 'item' : 'items'})`,
+          ? `30% Advance (₹${partialAdvanceAmount}) • ₹${remainingCodAmount} on Delivery`
+          : `Order Payment (${totalUnits} ${totalUnits === 1 ? 'item' : 'items'})`,
         order_id: createRzpJson.razorpayOrderId,
         prefill: {
           name: addressForm.recipientName.trim(),
           email: user.email || '',
-          contact: addressForm.phone.trim() || phone.trim(),
+          contact: cleanPhone,
         },
-        theme: {
-          color: '#000000',
-        },
+        theme: { color: '#0B1215' },
         handler: async function (response: any) {
-          // Payment successful on Razorpay modal -> Verify signature on server
           setIsSubmitting(true);
           try {
             const verifyRes = await fetch('/api/razorpay/verify', {
@@ -483,27 +470,27 @@ export default function CheckoutPage() {
             setIsSubmitting(false);
 
             if (!verifyRes.ok) {
-              setCheckoutError(verifyJson.error || 'Payment verification failed. Please contact support.');
+              setCheckoutError(
+                verifyJson.error || 'Payment verification failed. Please contact support.'
+              );
               return;
             }
 
-            // Success
             setOrderSuccess({ orderNumber: verifyJson.orderNumber || 'ATZ-ORDER' });
             if (buyNowItem) clearBuyNow();
             else clearCart();
 
             setTimeout(() => {
               router.push('/orders');
-            }, 2500);
+            }, 2200);
           } catch {
             setIsSubmitting(false);
-            setCheckoutError('Error verifying online payment. Please contact customer support.');
+            setCheckoutError('Error verifying payment. Please contact customer support.');
           }
         },
         modal: {
           ondismiss: function () {
             setIsSubmitting(false);
-            console.log('ℹ️ [RAZORPAY] Payment window closed by user.');
           },
         },
       };
@@ -511,782 +498,773 @@ export default function CheckoutPage() {
       const razorpayWindow = new (window as any).Razorpay(options);
       razorpayWindow.on('payment.failed', function (failureData: any) {
         setIsSubmitting(false);
-        setCheckoutError(failureData.error?.description || 'Online payment failed or cancelled. You can try again or choose another method.');
+        setCheckoutError(
+          failureData.error?.description || 'Payment failed or cancelled. Please try again.'
+        );
       });
 
       razorpayWindow.open();
-
     } catch (err: any) {
       setIsSubmitting(false);
-      setCheckoutError(err.message || 'An error occurred while launching Razorpay payment window.');
+      setCheckoutError(err?.message || 'An error occurred launching payment.');
     }
   };
 
-  if (sessionLoading || !isHydrated) {
+  if (sessionLoading || !isHydrated || isAddressLoading) {
     return (
-      <div className="min-h-screen bg-[#FAF8F5] flex items-center justify-center py-20">
-        <AttizLoader label="Loading checkout..." badge="CHECKOUT" />
+      <div className="min-h-screen bg-[#EEF2F5] flex items-center justify-center py-20">
+        <AttizLoader label="Loading Checkout..." badge="ATTIZ" />
       </div>
     );
   }
 
   if (checkoutItems.length === 0 && !orderSuccess) {
     return (
-      <div className="min-h-screen bg-[#FAF8F5] py-16 px-4">
-        <div className="max-w-md mx-auto bg-white border border-black/15 p-8 text-center shadow-sm">
+      <div className="min-h-screen bg-[#EEF2F5] flex items-center justify-center px-4 py-16">
+        <div className="max-w-md w-full bg-white rounded-2xl p-8 text-center shadow-lg border border-black/5">
           <AlertCircle className="w-10 h-10 text-[#E63B2E] mx-auto mb-3" />
-          <h2 className="attiz-display text-xl uppercase mb-2">Your Cart is Empty</h2>
-          <p className="attiz-mono text-xs text-black/70 uppercase mb-6">
-            Please add items to your cart before proceeding to checkout.
+          <h2 className="text-xl font-bold text-slate-900 mb-2">Your cart is empty</h2>
+          <p className="text-sm text-slate-500 mb-6">
+            Add items to your bag before checking out.
           </p>
           <Link
             href="/#catalog-grid"
-            className="inline-block py-3 px-6 border border-black bg-black text-[#FFCB05] hover:bg-[#E63B2E] hover:text-white transition-colors attiz-mono text-xs font-bold tracking-widest uppercase"
+            className="inline-flex items-center justify-center w-full py-3.5 px-6 rounded-xl bg-[#0B1215] text-white text-sm font-semibold hover:bg-black transition-colors"
           >
-            Browse Products
+            Continue Shopping
           </Link>
         </div>
       </div>
     );
   }
 
+  const firstItem = checkoutItems[0];
+
+  const canGoAddress = isPhoneValid(addressForm.phone);
+  const canGoPayment = canGoAddress && isAddressValid();
+
+  const handleExitCheckout = () => {
+    if (buyNowItem?.id) {
+      const target = (buyNowItem as any).slug || buyNowItem.product_id || buyNowItem.id;
+      clearBuyNow();
+      router.push(`/product/${target}`);
+      return;
+    }
+    if (typeof window !== 'undefined' && window.history.length > 1) {
+      router.back();
+    } else {
+      router.push('/#catalog-grid');
+    }
+  };
+
   return (
-    <div className="min-h-screen bg-[#FAF8F5] py-6 sm:py-10 pb-20">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6">
+    <div className="min-h-dvh bg-[#EEF2F5] flex items-stretch sm:items-center justify-center sm:py-8 sm:px-4">
+      {/* Centered Checkout Card */}
+      <div className="w-full max-w-[440px] sm:rounded-3xl overflow-hidden sm:shadow-2xl bg-[#0F2429] text-white flex flex-col min-h-dvh sm:min-h-0">
+        {/* Top Branded Header */}
+        <div className="px-4 pt-4 pb-3 space-y-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-3 min-w-0">
+              <button
+                type="button"
+                onClick={() => {
+                  if (step === 'payment') setStep('address');
+                  else if (step === 'address') setStep('contact');
+                  else handleExitCheckout();
+                }}
+                className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                aria-label="Go back"
+              >
+                <ArrowLeft className="w-5 h-5 text-white" />
+              </button>
 
-        {/* Minimalist Top Navigation Header */}
-        <div className="flex items-center justify-between border-b border-black/10 pb-4 mb-6">
-          <div className="flex items-center space-x-3">
-            <Link
-              href="/#catalog-grid"
-              className="p-1.5 text-black hover:text-[#E63B2E] transition-colors"
-              title="Return to Shop Catalog"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </Link>
-            <div>
-              <h1 className="attiz-display text-xl sm:text-2xl uppercase text-black leading-none">
-                Checkout
-              </h1>
-              <span className="attiz-mono text-[10px] text-black/70 font-bold uppercase tracking-wider">
-                {checkoutItems.length} {checkoutItems.length === 1 ? 'item' : 'items'} · Total: ₹{grandTotal.toLocaleString('en-IN')}
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center space-x-1.5 text-[10px] attiz-mono font-bold text-black uppercase bg-white border border-black/15 px-3 py-1">
-            <Lock className="w-3 h-3 text-green-600 shrink-0" />
-            <span>256-Bit Encrypted</span>
-          </div>
-        </div>
-
-        {/* ORDER SUCCESS MODAL OVERLAY */}
-        {orderSuccess && (
-          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="bg-white border-2 border-black p-8 max-w-md w-full text-center shadow-xl">
-              <div className="w-14 h-14 bg-green-50 border border-black flex items-center justify-center mx-auto mb-4">
-                <CheckCircle2 className="w-8 h-8 text-green-600" />
-              </div>
-              <span className="inline-block bg-black text-[#FFCB05] attiz-mono text-[10px] font-bold uppercase tracking-widest px-3 py-1 mb-2">
-                Order Confirmed
-              </span>
-              <h2 className="attiz-display text-2xl uppercase text-black mb-2">
-                Thank You for Your Order!
-              </h2>
-              <p className="attiz-mono text-xs text-black/85 uppercase tracking-wider mb-4">
-                Order Number: <strong className="text-black font-extrabold">{orderSuccess.orderNumber}</strong>
-              </p>
-              <p className="attiz-mono text-[11px] text-black/70 uppercase mb-6">
-                Your order is confirmed and is being processed. Redirecting to your orders dashboard...
-              </p>
-              <div className="w-full bg-black/10 h-1.5 overflow-hidden">
-                <div className="bg-black h-full animate-pulse w-full" />
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* CLEAN MINIMALIST STEP TABS */}
-        <div className="mb-6 bg-white border border-black/10 p-1.5">
-          <div className="grid grid-cols-3 gap-1.5">
-
-            {/* Step 1: Address */}
-            <button
-              onClick={() => setCurrentStep(1)}
-              className={`py-2 px-2 sm:px-3 text-xs attiz-mono uppercase font-bold tracking-wider flex items-center justify-center space-x-1.5 transition-colors cursor-pointer ${currentStep === 1
-                ? 'bg-black text-[#FFCB05]'
-                : currentStep > 1
-                  ? 'bg-black/5 text-black hover:bg-black/10'
-                  : 'text-black/40'
-                }`}
-            >
-              <span className="shrink-0">{currentStep > 1 ? <Check className="w-3.5 h-3.5 text-black" /> : '1.'}</span>
-              <span className="truncate">Address</span>
-            </button>
-
-            {/* Step 2: Order Summary */}
-            <button
-              onClick={() => { if (currentStep > 1) setCurrentStep(2); }}
-              disabled={currentStep < 2}
-              className={`py-2 px-2 sm:px-3 text-xs attiz-mono uppercase font-bold tracking-wider flex items-center justify-center space-x-1.5 transition-colors ${currentStep === 2
-                ? 'bg-black text-[#FFCB05] cursor-pointer'
-                : currentStep > 2
-                  ? 'bg-black/5 text-black hover:bg-black/10 cursor-pointer'
-                  : 'text-black/50 cursor-not-allowed'
-                }`}
-            >
-              <span className="shrink-0">{currentStep > 2 ? <Check className="w-3.5 h-3.5 text-black" /> : '2.'}</span>
-              <span className="truncate">Summary</span>
-            </button>
-
-            {/* Step 3: Payment */}
-            <button
-              onClick={() => { if (currentStep > 2) setCurrentStep(3); }}
-              disabled={currentStep < 3}
-              className={`py-2 px-2 sm:px-3 text-xs attiz-mono uppercase font-bold tracking-wider flex items-center justify-center space-x-1.5 transition-colors ${currentStep === 3
-                ? 'bg-black text-[#FFCB05] cursor-pointer'
-                : 'text-black/50 cursor-not-allowed'
-                }`}
-            >
-              <span className="shrink-0">3.</span>
-              <span className="truncate">Payment</span>
-            </button>
-
-          </div>
-        </div>
-
-        {/* MAIN STEP CONTENT CONTAINERS */}
-        <div className="space-y-6">
-
-          {/* STEP 1: ADDRESS & CONTACT */}
-          {currentStep === 1 && (
-            <div className="bg-white border border-black/15 p-5 sm:p-6 shadow-xs">
-              <div className="border-b border-black/10 pb-3 mb-5 flex items-center justify-between">
-                <h2 className="attiz-display text-base uppercase text-black flex items-center space-x-2">
-                  <MapPin className="w-4 h-4 text-black/85" />
-                  <span>Step 1: Shipping Address & Contact</span>
-                </h2>
-                <span className="attiz-mono text-[10px] text-black/60 uppercase">Required</span>
+              <div className="w-10 h-10 rounded-xl bg-white p-1 flex items-center justify-center shrink-0 overflow-hidden shadow-sm">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/logo.png" alt="ATTIZ" className="w-full h-full object-contain" />
               </div>
 
-              <form onSubmit={handleProceedFromStep1} className="space-y-4">
-
-                {/* Contact phone section */}
-                <div className="bg-[#FAF8F5] border border-black/10 p-3.5 space-y-3">
-                  <div className="flex items-center space-x-2 text-xs attiz-mono text-black ">
-                    <User className="w-3.5 h-3.5 text-black/85 shrink-0" />
-                    <span className="font-bold uppercase">{user?.first_name} {user?.last_name}</span>
-                    <span className="text-black/60 lowercase">({user?.email})</span>
-                  </div>
-
-                  <div>
-                    <label className="block attiz-mono text-[10px] font-bold text-black uppercase tracking-wider mb-1">
-                      Mobile Phone Number <span className="text-[#E63B2E]">*</span>
-                    </label>
-                    <div className="flex border border-black/25 focus-within:border-black focus-within:bg-white bg-white">
-                      <div className="bg-[#FAF8F5] border-r border-black/20 px-3 flex items-center justify-center attiz-mono text-xs font-bold text-black select-none shrink-0">
-                        <Phone className="w-3.5 h-3.5 text-black/60 mr-1.5" />
-                        <span>+91</span>
-                      </div>
-                      <input
-                        type="tel"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        maxLength={10}
-                        required
-                        placeholder="9876543210"
-                        value={phone}
-                        onChange={(e) => handlePhoneChange(e.target.value, 'profile')}
-                        className="w-full p-2.5 attiz-mono text-xs uppercase font-bold text-black focus:outline-none bg-transparent"
-                      />
-                    </div>
-                    {phone.length > 0 && phone.length < 10 && (
-                      <p className="attiz-mono text-[9px] text-[#E63B2E] mt-1 font-bold">
-                        ⚠️ Please enter full 10-digit mobile number ({phone.length}/10 digits)
-                      </p>
-                    )}
-                    {phone.length === 10 && /^[6-9]\d{9}$/.test(phone) && (
-                      <p className="attiz-mono text-[9px] text-green-700 mt-1 font-bold">
-                        ✓ Valid 10-digit mobile number
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="flex items-center space-x-2 pt-0.5">
-                    <input
-                      type="checkbox"
-                      id="updateProfilePhone"
-                      checked={updateProfilePhone}
-                      onChange={(e) => setUpdateProfilePhone(e.target.checked)}
-                      className="w-3.5 h-3.5 border-black/30 text-black rounded-none cursor-pointer"
-                    />
-                    <label htmlFor="updateProfilePhone" className="attiz-mono text-[10px] font-bold text-black/80 uppercase tracking-wider cursor-pointer">
-                      Save/Update phone number in my account profile
-                    </label>
-                  </div>
+              <div className="min-w-0">
+                <h1 className="text-base font-bold text-white leading-tight truncate">
+                  ATTIZ® Official Store
+                </h1>
+                <div className="inline-flex items-center gap-1 mt-0.5 bg-white/15 px-2 py-0.5 rounded-full">
+                  <ShieldCheck className="w-3 h-3 text-emerald-300 shrink-0" />
+                  <span className="text-[10.5px] font-medium text-white/95">
+                    100% Secure Checkout
+                  </span>
                 </div>
+              </div>
+            </div>
 
-                {/* Saved address selection */}
-                {savedAddresses.length > 0 && (
-                  <div className="space-y-2">
-                    <label className="block attiz-mono text-[10px] font-bold text-black uppercase tracking-wider">
-                      Saved Address Book
-                    </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      {savedAddresses.map((addr) => (
+            <button
+              type="button"
+              onClick={handleExitCheckout}
+              className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              aria-label="Back to Store"
+              title="Back to Store"
+            >
+              <X className="w-4 h-4 text-white" />
+            </button>
+          </div>
+
+          {/* 3-Step Pill Breadcrumb (Contact > Address > Payment) */}
+          <div className="flex items-center justify-center gap-1.5 text-xs pt-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                setFormError('');
+                setStep('contact');
+              }}
+              className={`px-3 py-1 rounded-full font-medium transition-all cursor-pointer flex items-center gap-1 ${
+                step === 'contact'
+                  ? 'bg-black/35 text-white font-semibold shadow-inner'
+                  : 'text-white/80 hover:text-white'
+              }`}
+            >
+              {step !== 'contact' && canGoAddress && (
+                <Check className="w-3 h-3 text-emerald-300" />
+              )}
+              <span>Contact</span>
+            </button>
+
+            <ChevronRight className="w-3.5 h-3.5 text-white/60 shrink-0" />
+
+            <button
+              type="button"
+              disabled={!canGoAddress}
+              onClick={() => {
+                if (canGoAddress) {
+                  setFormError('');
+                  setStep('address');
+                }
+              }}
+              className={`px-3 py-1 rounded-full font-medium transition-all flex items-center gap-1 ${
+                step === 'address'
+                  ? 'bg-black/35 text-white font-semibold shadow-inner cursor-pointer'
+                  : canGoAddress
+                    ? 'text-white/85 hover:text-white cursor-pointer'
+                    : 'text-white/45 cursor-not-allowed'
+              }`}
+            >
+              {step === 'payment' && canGoPayment && (
+                <Check className="w-3 h-3 text-emerald-300" />
+              )}
+              <span>Address</span>
+            </button>
+
+            <ChevronRight className="w-3.5 h-3.5 text-white/60 shrink-0" />
+
+            <button
+              type="button"
+              disabled={!canGoPayment}
+              onClick={() => {
+                if (canGoPayment) {
+                  setFormError('');
+                  setStep('payment');
+                }
+              }}
+              className={`px-3 py-1 rounded-full font-medium transition-all ${
+                step === 'payment'
+                  ? 'bg-black/35 text-white font-semibold shadow-inner cursor-pointer'
+                  : canGoPayment
+                    ? 'text-white/85 hover:text-white cursor-pointer'
+                    : 'text-white/45 cursor-not-allowed'
+              }`}
+            >
+              <span>Payment</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Floating Cards Inside Header Area */}
+        <div className="px-4 pb-4 space-y-2.5">
+          <div className="bg-white text-slate-900 rounded-2xl overflow-hidden shadow-md">
+            <div className="bg-emerald-50 border-b border-emerald-100 px-3.5 py-2 flex items-center justify-center gap-1.5 text-xs font-medium text-emerald-700">
+              <Tag className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              {totalSaved > 0 ? (
+                <span>You have saved ₹{totalSaved.toLocaleString('en-IN')} so far</span>
+              ) : (
+                <span>Free Pan-India delivery unlocked</span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsSummaryExpanded((prev) => !prev)}
+              className="w-full px-3.5 py-3 text-left hover:bg-slate-50/70 transition-colors cursor-pointer"
+            >
+              <div className={`flex items-center justify-between text-xs text-slate-500 ${!isSummaryExpanded ? 'mb-2' : ''}`}>
+                <span className="font-semibold text-slate-800">
+                  Order summary ({totalUnits} {totalUnits === 1 ? 'item' : 'items'})
+                </span>
+                {isSummaryExpanded ? (
+                  <ChevronDown className="w-4 h-4 text-slate-500" />
+                ) : (
+                  <ChevronRight className="w-4 h-4 text-slate-500" />
+                )}
+              </div>
+
+              {!isSummaryExpanded && firstItem && (
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center -space-x-2 shrink-0">
+                      {checkoutItems.slice(0, 3).map((item, idx) => (
                         <div
-                          key={addr.id}
-                          onClick={() => handleSelectSavedAddress(addr.id)}
-                          className={`p-3 border cursor-pointer transition-all ${selectedAddressId === addr.id
-                            ? 'border-black bg-[#FFCB05]/15'
-                            : 'border-black/15 hover:border-black/50 bg-white'
-                            }`}
+                          key={`thumb-${item.id}-${idx}`}
+                          className="relative w-10 h-10 rounded-lg bg-slate-100 border-2 border-white ring-1 ring-slate-200 overflow-hidden shrink-0"
                         >
-                          <div className="flex items-center justify-between mb-1">
-                            <span className="attiz-mono text-xs font-bold text-black uppercase">
-                              {addr.recipient_name}
-                            </span>
-                            {addr.is_default && (
-                              <span className="attiz-mono text-[8px] bg-black text-white px-1.5 py-0.2 font-bold uppercase">
-                                Default
-                              </span>
-                            )}
-                          </div>
-                          <p className="attiz-mono text-[9px] text-black/75 uppercase tracking-wide truncate">
-                            {addr.address_line1}, {addr.city}, {addr.state} - {addr.postal_code}
-                          </p>
+                          <SafeImage
+                            src={item.image || (item as any).colorSpecificImage}
+                            alt={item.title}
+                            fill
+                            className="object-cover"
+                            sizes="40px"
+                          />
                         </div>
                       ))}
-
-                      <div
-                        onClick={() => handleSelectSavedAddress('new')}
-                        className={`p-3 border border-dashed cursor-pointer transition-all flex items-center justify-center space-x-1.5 ${selectedAddressId === 'new'
-                          ? 'border-black bg-[#FFCB05]/15'
-                          : 'border-black/30 hover:border-black bg-white'
-                          }`}
-                      >
-                        <Plus className="w-3.5 h-3.5 text-black" />
-                        <span className="attiz-mono text-xs font-bold text-black uppercase">
-                          Add New Address
-                        </span>
-                      </div>
                     </div>
-                  </div>
-                )}
-
-                {/* Detailed address form fields */}
-                <div className="space-y-3 pt-1">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block attiz-mono text-[10px] font-bold text-black/80 uppercase tracking-wider mb-1">
-                        Recipient Full Name <span className="text-[#E63B2E]">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="e.g. Rahul Sharma"
-                        value={addressForm.recipientName}
-                        onChange={(e) => setAddressForm({ ...addressForm, recipientName: e.target.value })}
-                        className="w-full border border-black/25 p-2.5 attiz-mono text-xs uppercase font-bold text-black focus:outline-none focus:border-black"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block attiz-mono text-[10px] font-bold text-black/80 uppercase tracking-wider mb-1">
-                        Delivery Phone <span className="text-[#E63B2E]">*</span>
-                      </label>
-                      <div className="flex border border-black/25 focus-within:border-black focus-within:bg-white bg-white">
-                        <div className="bg-[#FAF8F5] border-r border-black/20 px-2.5 flex items-center justify-center attiz-mono text-xs font-bold text-black select-none shrink-0">
-                          <span>+91</span>
-                        </div>
-                        <input
-                          type="tel"
-                          inputMode="numeric"
-                          pattern="[0-9]*"
-                          maxLength={10}
-                          required
-                          placeholder="9876543210"
-                          value={addressForm.phone}
-                          onChange={(e) => handlePhoneChange(e.target.value, 'form')}
-                          className="w-full p-2.5 attiz-mono text-xs uppercase font-bold text-black focus:outline-none bg-transparent"
-                        />
-                      </div>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block attiz-mono text-[10px] font-bold text-black/80 uppercase tracking-wider mb-1 flex items-center justify-between">
-                      <span>Street Address Line 1 (House No, Flat, Street, Area) <span className="text-[#E63B2E]">*</span></span>
-                      <span className="text-[9px] text-black/60 font-normal">Min 10 chars</span>
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Flat 4B, Emerald Heights, MG Road, Indiranagar"
-                      value={addressForm.addressLine1}
-                      onChange={(e) => setAddressForm({ ...addressForm, addressLine1: e.target.value })}
-                      className="w-full border border-black/25 p-2.5 attiz-mono text-xs uppercase font-bold text-black focus:outline-none focus:border-black"
-                    />
-                    {addressForm.addressLine1.trim().length > 0 && addressForm.addressLine1.trim().length < 10 && (
-                      <p className="attiz-mono text-[9px] text-[#E63B2E] mt-1 font-bold">
-                        ⚠️ Please enter at least 10 characters for courier delivery ({addressForm.addressLine1.trim().length}/10 chars)
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-semibold text-slate-900 truncate">
+                        {firstItem.title}
                       </p>
-                    )}
-                    {addressForm.addressLine1.trim().length >= 10 && (
-                      <p className="attiz-mono text-[9px] text-green-700 mt-1 font-bold">
-                        ✓ Valid address length for courier dispatch
+                      <p className="text-xs text-slate-500">
+                        Qty. {firstItem.quantity}
+                        {firstItem.selectedSize ? ` · ${firstItem.selectedSize}` : ''}
+                        {checkoutItems.length > 1
+                          ? ` (+${checkoutItems.length - 1} more)`
+                          : ''}
                       </p>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    {totalMrp > grandTotal && (
+                      <span className="text-[11px] text-slate-400 line-through block leading-none">
+                        ₹{totalMrp.toLocaleString('en-IN')}
+                      </span>
                     )}
-                  </div>
-
-                  <div>
-                    <label className="block attiz-mono text-[10px] font-bold text-black/80 uppercase tracking-wider mb-1">
-                      Address Line 2 / Landmark (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Near HDFC Bank, Opposite City Mall"
-                      value={addressForm.addressLine2}
-                      onChange={(e) => setAddressForm({ ...addressForm, addressLine2: e.target.value })}
-                      className="w-full border border-black/25 p-2.5 attiz-mono text-xs uppercase font-bold text-black focus:outline-none focus:border-black"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block attiz-mono text-[10px] font-bold text-black/80 uppercase tracking-wider mb-1 flex items-center justify-between">
-                        <span>PIN Code <span className="text-[#E63B2E]">*</span></span>
-                        {isPincodeLoading && <span className="text-[9px] text-[#E63B2E] animate-pulse">Auto-filling...</span>}
-                      </label>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        pattern="[0-9]*"
-                        maxLength={6}
-                        required
-                        placeholder="6-digit PIN (e.g. 560001)"
-                        value={addressForm.postalCode}
-                        onChange={(e) => handlePincodeChange(e.target.value)}
-                        className="w-full border border-black/25 p-2.5 attiz-mono text-xs uppercase font-bold text-black focus:outline-none focus:border-black"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block attiz-mono text-[10px] font-bold text-black/80 uppercase tracking-wider mb-1">
-                        City <span className="text-[#E63B2E]">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="e.g. Bengaluru"
-                        value={addressForm.city}
-                        onChange={(e) => setAddressForm({ ...addressForm, city: e.target.value })}
-                        className="w-full border border-black/25 p-2.5 attiz-mono text-xs uppercase font-bold text-black focus:outline-none focus:border-black"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block attiz-mono text-[10px] font-bold text-black/80 uppercase tracking-wider mb-1">
-                        State <span className="text-[#E63B2E]">*</span>
-                      </label>
-                      <select
-                        required
-                        value={addressForm.state}
-                        onChange={(e) => setAddressForm({ ...addressForm, state: e.target.value })}
-                        className="w-full border border-black/25 p-2.5 attiz-mono text-xs uppercase font-bold text-black focus:outline-none focus:border-black bg-white cursor-pointer"
-                      >
-                        <option value="">Select State / UT</option>
-                        {INDIAN_STATES.map((st) => (
-                          <option key={st} value={st}>
-                            {st}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  {selectedAddressId === 'new' && (
-                    <div className="flex items-center space-x-2 pt-1">
-                      <input
-                        type="checkbox"
-                        id="saveAddressToBook"
-                        checked={saveAddressToBook}
-                        onChange={(e) => setSaveAddressToBook(e.target.checked)}
-                        className="w-3.5 h-3.5 border-black/30 text-black rounded-none cursor-pointer"
-                      />
-                      <label htmlFor="saveAddressToBook" className="attiz-mono text-[10px] font-bold text-black/80 uppercase tracking-wider cursor-pointer">
-                        Save this address to address book
-                      </label>
-                    </div>
-                  )}
-                </div>
-
-                {step1Error && (
-                  <div className="p-3 bg-red-50 border border-[#E63B2E] text-[#E63B2E] attiz-mono text-xs font-bold uppercase tracking-wider">
-                    {step1Error}
-                  </div>
-                )}
-
-                <button
-                  type="submit"
-                  className="w-full py-3.5 px-6 border border-black bg-black text-[#FFCB05] hover:bg-[#E63B2E] hover:text-white transition-colors attiz-mono text-xs font-bold tracking-widest uppercase flex items-center justify-center space-x-2 cursor-pointer shadow-sm"
-                >
-                  <span>Continue to Order Summary</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </form>
-            </div>
-          )}
-
-          {/* STEP 2: ORDER SUMMARY REVIEW */}
-          {currentStep === 2 && (
-            <div className="bg-white border border-black/15 p-5 sm:p-6 shadow-xs space-y-5">
-              <div className="border-b border-black/10 pb-3 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center space-x-2.5">
-                  <h2 className="attiz-display text-base uppercase text-black flex items-center space-x-2">
-                    <FileText className="w-4 h-4 text-black/85" />
-                    <span>Step 2: Review Order Summary</span>
-                  </h2>
-
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setCurrentStep(1)}
-                  className="attiz-mono text-[10px] font-bold text-[#E63B2E] hover:text-black uppercase tracking-wider underline flex items-center space-x-1 cursor-pointer"
-                >
-                  <Edit2 className="w-3 h-3" />
-                  <span>Edit Address</span>
-                </button>
-              </div>
-
-              {/* Delivery Address Summary Bar */}
-              <div className="p-3.5 bg-[#FAF8F5] border border-black/15 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs attiz-mono">
-                <div>
-                  <span className="font-bold text-black uppercase block">
-                    Deliver To: {addressForm.recipientName} ({addressForm.phone || phone})
-                  </span>
-                  <span className="text-black/70 uppercase block text-[10px]">
-                    {addressForm.addressLine1}, {addressForm.city}, {addressForm.state} - {addressForm.postalCode}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setCurrentStep(1)}
-                  className="attiz-mono text-[9px] text-black font-bold uppercase underline cursor-pointer shrink-0"
-                >
-                  Change Address
-                </button>
-              </div>
-
-              {/* Minimal Cart Items Table */}
-              <div className="divide-y divide-black/10 border-t border-b border-black/10 max-h-72 overflow-y-auto scrollbar-thin">
-                {checkoutItems.map((item, idx) => (
-                  <div key={`${item.id}-${item.selectedSize}-${idx}`} className="py-3 flex items-center justify-between gap-3">
-                    <div className="flex items-center space-x-3 min-w-0">
-                      <div className="relative w-12 h-14 bg-[#F5F1E6] border border-black/10 overflow-hidden shrink-0">
-                        <SafeImage
-                          src={item.image}
-                          alt={item.title}
-                          fill
-                          className="object-cover"
-                          sizes="48px"
-                        />
-                      </div>
-                      <div className="min-w-0">
-                        <h4 className="attiz-mono text-xs font-bold text-black uppercase truncate">
-                          {item.title}
-                        </h4>
-                        <div className="flex items-center space-x-2 mt-0.5">
-                          {item.selectedSize && (
-                            <span className="attiz-mono text-[9px] bg-black text-white px-1.5 py-0.2 font-bold uppercase">
-                              Size: {item.selectedSize}
-                            </span>
-                          )}
-                          {item.color && (
-                            <span className="attiz-mono text-[9px] bg-black/10 px-1.5 py-0.2 text-black font-bold uppercase">
-                              {item.color}
-                            </span>
-                          )}
-                          <span className="attiz-mono text-[10px] font-bold text-black">
-                            x{item.quantity}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="text-right shrink-0">
-                      <span className="attiz-mono text-xs font-black text-[#E63B2E] block">
-                        ₹{((Number(item.price) || 0) * item.quantity).toLocaleString('en-IN')}
-                      </span>
-
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {/* Price Calculation Summary */}
-              <div className="bg-[#FAF8F5] border border-black/15 p-4 space-y-2 attiz-mono text-xs uppercase">
-                <div className="flex justify-between text-black/70">
-                  <span>Subtotal</span>
-                  <span className="font-bold text-black">₹{subtotal.toLocaleString('en-IN')}</span>
-                </div>
-
-                <div className="flex justify-between text-black/70">
-                  <span>Shipping Charge</span>
-                  <span className="font-bold text-black">
-                    {shippingCharge === 0 ? <span className="text-green-700 font-bold">FREE</span> : `₹${shippingCharge}`}
-                  </span>
-                </div>
-
-                <div className="pt-2 border-t border-black/10 flex justify-between items-center font-bold">
-                  <div>
-                    <span className="attiz-mono text-sm uppercase text-black block">Grand Total</span>
-                    <span className="attiz-mono text-[9.5px] font-bold text-emerald-700 block tracking-wider">(Inclusive of GST)</span>
-                  </div>
-                  <span className="attiz-mono text-lg text-[#E63B2E]">₹{grandTotal.toLocaleString('en-IN')}</span>
-                </div>
-              </div>
-
-              {/* Estimated Delivery Expectation Card */}
-              <div className="p-3 sm:p-3.5 bg-[#FAF8F5] border border-black/15 flex items-center space-x-2.5 sm:space-x-3 text-xs attiz-mono">
-                <Truck className="w-5 h-5 text-[#E63B2E] shrink-0" />
-                <div className="space-y-0.5 min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                    <span className="bg-[#FFCB05] text-black border border-black px-1.5 py-0.5 text-[8.5px] sm:text-[9px] font-extrabold tracking-widest uppercase shrink-0">
-                      FREE SHIPPING
+                    <span className="text-base font-bold text-slate-900">
+                      ₹{grandTotal.toLocaleString('en-IN')}
                     </span>
-                    <span className="text-[8.5px] sm:text-[9px] font-bold text-black/60 uppercase shrink-0">
-                      All Over India
-                    </span>
-                  </div>
-                  <p className="text-[10.5px] sm:text-xs font-bold text-black uppercase pt-0.5 leading-tight">
-                    Delivery expected:{' '}
-                    <span className="whitespace-nowrap">
-                      <span className="text-[#E63B2E] font-extrabold">{deliveryRange.start}</span> to <span className="text-[#E63B2E] font-extrabold">{deliveryRange.end}</span>
-                    </span>
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex flex-col sm:flex-row gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setCurrentStep(1)}
-                  className="py-3 px-5 border border-black/30 bg-white text-black hover:bg-black/5 transition-colors attiz-mono text-xs font-bold uppercase tracking-wider cursor-pointer"
-                >
-                  Back to Address
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleProceedFromStep2}
-                  className="grow py-3.5 px-6 border border-black bg-black text-[#FFCB05] hover:bg-[#E63B2E] hover:text-white transition-colors attiz-mono text-xs font-bold tracking-widest uppercase flex items-center justify-center space-x-2 cursor-pointer shadow-sm"
-                >
-                  <span>Continue to Payment</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* STEP 3: PAYMENT METHOD & PLACE ORDER */}
-          {currentStep === 3 && (
-            <div className="bg-white border border-black/15 p-5 sm:p-6 shadow-xs space-y-5">
-              <div className="border-b border-black/10 pb-3 flex items-center justify-between">
-                <h2 className="attiz-display text-base uppercase text-black flex items-center space-x-2">
-                  <CreditCard className="w-4 h-4 text-black/85" />
-                  <span>Step 3: Select Payment & Confirm</span>
-                </h2>
-                <span className="attiz-mono text-[10px] text-black/60 uppercase">Final Step</span>
-              </div>
-
-              {/* Order Total Banner */}
-              <div className="p-3.5 bg-black text-[#FFCB05] border border-black flex items-center justify-between text-xs attiz-mono uppercase">
-                <div>
-                  <span className="block font-bold text-white">Total Payable Amount</span>
-                  <span className="text-[10px] text-white/70">Taxes and shipping included</span>
-                </div>
-                <span className="attiz-mono text-xl font-bold text-[#FFCB05]">
-                  ₹{grandTotal.toLocaleString('en-IN')}
-                </span>
-              </div>
-
-              {/* Estimated Delivery Banner */}
-              <div className="p-2.5 sm:p-3 bg-[#FAF8F5] border border-black/15 flex items-center space-x-2.5 sm:space-x-3 text-xs attiz-mono">
-                <Truck className="w-4 h-4 text-[#E63B2E] shrink-0" />
-                <span className="text-[10.5px] sm:text-xs font-bold text-black uppercase leading-tight">
-                  Delivery Expected:{' '}
-                  <span className="whitespace-nowrap">
-                    <span className="text-[#E63B2E] font-extrabold">{deliveryRange.start}</span> to <span className="text-[#E63B2E] font-extrabold">{deliveryRange.end}</span>
-                  </span>
-                </span>
-              </div>
-
-              {/* Payment Methods Options */}
-              <div className="space-y-3">
-                <label className="block attiz-mono text-xs font-bold text-black uppercase tracking-wider">
-                  Select Payment Option
-                </label>
-
-                {/* 1. PARTIAL COD (30% ADVANCE + 70% ON DELIVERY) */}
-                <label
-                  onClick={() => setPaymentMethod('Partial_COD')}
-                  className={`flex items-start space-x-3 p-3.5 border cursor-pointer transition-colors ${
-                    paymentMethod === 'Partial_COD'
-                      ? 'border-black bg-[#FFCB05]/20 ring-1 ring-black'
-                      : 'border-black/15 hover:border-black/40 bg-white'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="paymentMethod"
-                    checked={paymentMethod === 'Partial_COD'}
-                    onChange={() => setPaymentMethod('Partial_COD')}
-                    className="mt-0.5 w-4 h-4 border-black text-black cursor-pointer"
-                  />
-                  <div className="space-y-1.5 grow">
-                    <div className="flex items-center justify-between flex-wrap gap-1.5">
-                      <span className="attiz-mono text-xs font-black text-black uppercase block">
-                        Partial COD (30% Advance + 70% on Delivery)
-                      </span>
-                      <span className="attiz-mono text-[9px] bg-[#E63B2E] text-white px-2 py-0.5 font-black uppercase tracking-wider">
-                        Recommended for COD
-                      </span>
-                    </div>
-
-                    <p className="attiz-mono text-[10.5px] text-black/80 uppercase tracking-wide leading-relaxed">
-                      Pay <strong className="text-[#E63B2E] font-black">₹{partialAdvanceAmount.toLocaleString('en-IN')} (30%)</strong> online via Razorpay now to confirm order dispatch. Pay remaining <strong className="text-black font-black">₹{remainingCodAmount.toLocaleString('en-IN')} (70%)</strong> in cash upon doorstep delivery.
-                    </p>
-
-                    <div className="flex items-center space-x-2 pt-0.5 flex-wrap gap-1">
-                      <span className="text-[9px] attiz-mono bg-black text-[#FFCB05] px-2 py-0.5 font-bold uppercase">
-                        Pay Now: ₹{partialAdvanceAmount.toLocaleString('en-IN')}
-                      </span>
-                      <span className="text-[9px] attiz-mono bg-white border border-black/20 text-black px-2 py-0.5 font-bold uppercase">
-                        Pay on Delivery: ₹{remainingCodAmount.toLocaleString('en-IN')}
-                      </span>
-                    </div>
-                  </div>
-                </label>
-
-                {/* 2. ONLINE PAYMENT (100% RAZORPAY) */}
-                <label
-                  onClick={() => setPaymentMethod('Online')}
-                  className={`flex items-start space-x-3 p-3.5 border cursor-pointer transition-colors ${
-                    paymentMethod === 'Online'
-                      ? 'border-black bg-[#FFCB05]/20 ring-1 ring-black'
-                      : 'border-black/15 hover:border-black/40 bg-white'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="paymentMethod"
-                    checked={paymentMethod === 'Online'}
-                    onChange={() => setPaymentMethod('Online')}
-                    className="mt-0.5 w-4 h-4 border-black text-black cursor-pointer"
-                  />
-                  <div className="space-y-1.5 grow">
-                    <div className="flex items-center justify-between flex-wrap gap-1.5">
-                      <span className="attiz-mono text-xs font-bold text-black uppercase block">
-                        Full Online Payment (100% Prepaid)
-                      </span>
-                      <span className="attiz-mono text-[9px] bg-black text-[#FFCB05] px-2 py-0.5 font-bold uppercase tracking-wider">
-                        Razorpay Secure
-                      </span>
-                    </div>
-                    <p className="attiz-mono text-[10px] text-black/75 uppercase tracking-wide block">
-                      Pay complete order amount <strong className="text-black font-bold">₹{grandTotal.toLocaleString('en-IN')}</strong> instantly via Google Pay, PhonePe, Paytm, Cards, NetBanking, or Wallets.
-                    </p>
-                    <div className="flex items-center space-x-1.5 pt-0.5 flex-wrap gap-1">
-                      <span className="text-[8.5px] attiz-mono bg-white border border-black/20 px-1.5 py-0.2 font-bold uppercase text-black">
-                        UPI
-                      </span>
-                      <span className="text-[8.5px] attiz-mono bg-white border border-black/20 px-1.5 py-0.2 font-bold uppercase text-black">
-                        Cards
-                      </span>
-                      <span className="text-[8.5px] attiz-mono bg-white border border-black/20 px-1.5 py-0.2 font-bold uppercase text-black">
-                        NetBanking
-                      </span>
-                      <span className="text-[8.5px] attiz-mono bg-white border border-black/20 px-1.5 py-0.2 font-bold uppercase text-black">
-                        Wallets
-                      </span>
-                    </div>
-                  </div>
-                </label>
-              </div>
-
-              {/* Partial COD Breakdown Summary Note */}
-              {paymentMethod === 'Partial_COD' && (
-                <div className="p-3.5 bg-[#FAF8F5] border border-black/15 space-y-1.5 attiz-mono text-xs uppercase">
-                  <div className="flex justify-between font-bold text-black">
-                    <span>Advance Payable Now (30% Online):</span>
-                    <span className="text-[#E63B2E] font-black">₹{partialAdvanceAmount.toLocaleString('en-IN')}</span>
-                  </div>
-                  <div className="flex justify-between font-bold text-black/80">
-                    <span>Balance COD on Doorstep Delivery (70%):</span>
-                    <span className="font-black">₹{remainingCodAmount.toLocaleString('en-IN')}</span>
                   </div>
                 </div>
               )}
+            </button>
+
+            {isSummaryExpanded && (
+              <div className="border-t border-slate-100 px-3.5 py-3 bg-slate-50/70 space-y-2.5">
+                <div className="space-y-2.5 max-h-56 overflow-y-auto pr-0.5">
+                  {checkoutItems.map((item, idx) => {
+                    const unitPrice = Number(item.price) || 0;
+                    const rawMrp = Number((item as any).original_mrp) || 0;
+                    const gst = Number((item as any).gst_rate) || 0;
+                    const mrpInclGst = rawMrp > 0 ? Math.round(rawMrp * (1 + gst / 100)) : unitPrice;
+                    const lineMrp = Math.max(mrpInclGst, unitPrice) * item.quantity;
+                    const lineTotal = unitPrice * item.quantity;
+
+                    return (
+                      <div
+                        key={`${item.id}-${item.selectedSize}-${idx}`}
+                        className="flex items-center justify-between gap-2.5 text-xs"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="relative w-10 h-10 rounded-lg bg-white border border-slate-200 overflow-hidden shrink-0">
+                            <SafeImage
+                              src={item.image || (item as any).colorSpecificImage}
+                              alt={item.title}
+                              fill
+                              className="object-cover"
+                              sizes="40px"
+                            />
+                          </div>
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-900 truncate">{item.title}</p>
+                            <p className="text-[11px] text-slate-500">
+                              {item.selectedSize ? `Size ${item.selectedSize} · ` : ''}
+                              {item.color || item.selectedColor ? `${item.color || item.selectedColor} · ` : ''}
+                              Qty {item.quantity}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          {lineMrp > lineTotal && (
+                            <span className="text-[10px] text-slate-400 line-through block leading-none">
+                              ₹{lineMrp.toLocaleString('en-IN')}
+                            </span>
+                          )}
+                          <span className="font-bold text-slate-900">
+                            ₹{lineTotal.toLocaleString('en-IN')}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="border-t border-slate-200 pt-2 space-y-1 text-xs">
+                  <div className="flex justify-between text-slate-600">
+                    <span>Shipping</span>
+                    <span className="font-semibold text-emerald-700">FREE</span>
+                  </div>
+                  <div className="flex justify-between text-slate-600">
+                    <span>Est. Delivery</span>
+                    <span className="font-medium text-slate-800">
+                      {deliveryRange.start} – {deliveryRange.end}
+                    </span>
+                  </div>
+                  <div className="flex justify-between font-bold text-slate-900 pt-1">
+                    <span>Total (incl. taxes)</span>
+                    <span>₹{grandTotal.toLocaleString('en-IN')}</span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Bottom White Rounded Interactive Action Sheet */}
+        <div className="flex-1 bg-white text-slate-900 rounded-t-3xl px-5 pt-5 pb-6 flex flex-col justify-between">
+          {/* STEP 1: CONTACT DETAILS */}
+          {step === 'contact' && (
+            <form onSubmit={handleContactContinue} className="space-y-4">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">Contact details</h2>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Enter mobile number to continue
+                </p>
+              </div>
+
+              <div>
+                <div className="flex items-center border border-slate-300 focus-within:border-slate-900 rounded-xl bg-white overflow-hidden transition-colors">
+                  <span className="px-3.5 py-3 bg-slate-50 border-r border-slate-200 text-sm font-semibold text-slate-700 select-none">
+                    +91
+                  </span>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    required
+                    autoFocus
+                    placeholder="Enter 10-digit mobile number"
+                    value={addressForm.phone}
+                    onChange={(e) => {
+                      const clean = stripCountryCode(e.target.value);
+                      setAddressForm((prev) => ({ ...prev, phone: clean }));
+                      if (formError) setFormError('');
+                    }}
+                    className="w-full px-3.5 py-3 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:outline-none"
+                  />
+                </div>
+                {user?.email && (
+                  <p className="text-[11px] text-slate-500 mt-1.5">
+                    Order updates will also be sent to {user.email}
+                  </p>
+                )}
+              </div>
+
+              {formError && (
+                <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-600 text-xs font-medium">
+                  {formError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="w-full py-3.5 rounded-xl bg-[#0B1215] hover:bg-black text-white text-sm font-semibold transition-colors cursor-pointer shadow-sm"
+              >
+                Continue
+              </button>
+            </form>
+          )}
+
+          {/* STEP 2: DELIVERY ADDRESS */}
+          {step === 'address' && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-900">Delivery address</h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Phone: +91 {addressForm.phone}
+                  </p>
+                </div>
+                {savedAddresses.length > 0 && !showAddressForm && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedAddressId('new');
+                      setShowAddressForm(true);
+                      setAddressForm((prev) => ({
+                        ...prev,
+                        addressLine1: '',
+                        addressLine2: '',
+                        city: '',
+                        state: '',
+                        postalCode: '',
+                      }));
+                    }}
+                    className="text-xs font-semibold text-teal-700 hover:text-teal-900 flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add new</span>
+                  </button>
+                )}
+              </div>
+
+              {savedAddresses.length > 0 && !showAddressForm && (
+                <div className="space-y-2.5">
+                  <div className="space-y-2 max-h-60 overflow-y-auto pr-0.5">
+                    {savedAddresses.map((addr) => {
+                      const isSelected = selectedAddressId === addr.id;
+                      return (
+                        <div
+                          key={addr.id}
+                          onClick={() => {
+                            setSelectedAddressId(addr.id);
+                            populateFormWithSavedAddress(addr);
+                            setFormError('');
+                          }}
+                          className={`p-3.5 rounded-xl border-[1.5px] cursor-pointer transition-all ${
+                            isSelected
+                              ? 'border-[#0F2429] bg-[#0F2429]/[0.03] shadow-xs'
+                              : 'border-slate-200 hover:border-slate-300 bg-white'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-semibold text-slate-900">
+                              {addr.recipient_name}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedAddressId(addr.id);
+                                populateFormWithSavedAddress(addr);
+                                setShowAddressForm(true);
+                              }}
+                              className="text-[11px] font-medium text-teal-700 hover:underline flex items-center gap-1 cursor-pointer"
+                            >
+                              <Edit2 className="w-3 h-3" />
+                              <span>Edit</span>
+                            </button>
+                          </div>
+                          <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                            {addr.address_line1}
+                            {addr.address_line2 ? `, ${addr.address_line2}` : ''}, {addr.city},{' '}
+                            {addr.state} - {addr.postal_code}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {formError && (
+                    <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-600 text-xs font-medium">
+                      {formError}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!isAddressValid()) {
+                        setShowAddressForm(true);
+                        setFormError('Please review and complete the address details.');
+                        return;
+                      }
+                      setFormError('');
+                      setStep('payment');
+                    }}
+                    className="w-full py-3.5 rounded-xl bg-[#0B1215] hover:bg-black text-white text-sm font-semibold transition-colors cursor-pointer"
+                  >
+                    Continue
+                  </button>
+                </div>
+              )}
+
+              {(showAddressForm || savedAddresses.length === 0) && (
+                <form onSubmit={handleAddressContinue} className="space-y-3">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        required
+                        placeholder="PIN code *"
+                        value={addressForm.postalCode}
+                        onChange={(e) => handlePincodeChange(e.target.value)}
+                        className="w-full px-3 py-2.5 rounded-xl border border-slate-300 focus:border-slate-900 focus:outline-none text-sm text-slate-900 placeholder:text-slate-400"
+                      />
+                      {isPincodeLoading && (
+                        <span className="text-[10px] text-teal-700 mt-0.5 block">
+                          Checking area...
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Full name *"
+                      value={addressForm.recipientName}
+                      onChange={(e) =>
+                        setAddressForm({ ...addressForm, recipientName: e.target.value })
+                      }
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 focus:border-slate-900 focus:outline-none text-sm text-slate-900 placeholder:text-slate-400"
+                    />
+                  </div>
+
+                  <input
+                    type="text"
+                    required
+                    placeholder="House / Flat No., Building & Street *"
+                    value={addressForm.addressLine1}
+                    onChange={(e) =>
+                      setAddressForm({ ...addressForm, addressLine1: e.target.value })
+                    }
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 focus:border-slate-900 focus:outline-none text-sm text-slate-900 placeholder:text-slate-400"
+                  />
+
+                  <input
+                    type="text"
+                    placeholder="Area / Landmark (optional)"
+                    value={addressForm.addressLine2}
+                    onChange={(e) =>
+                      setAddressForm({ ...addressForm, addressLine2: e.target.value })
+                    }
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 focus:border-slate-900 focus:outline-none text-sm text-slate-900 placeholder:text-slate-400"
+                  />
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      required
+                      placeholder="City *"
+                      value={addressForm.city}
+                      onChange={(e) => setAddressForm({ ...addressForm, city: e.target.value })}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 focus:border-slate-900 focus:outline-none text-sm text-slate-900 placeholder:text-slate-400"
+                    />
+                    <select
+                      required
+                      value={addressForm.state}
+                      onChange={(e) => setAddressForm({ ...addressForm, state: e.target.value })}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-300 focus:border-slate-900 focus:outline-none text-sm text-slate-900 bg-white cursor-pointer"
+                    >
+                      <option value="">State *</option>
+                      {INDIAN_STATES.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {savedAddresses.length > 0 && (
+                    <div className="flex items-center justify-between pt-0.5">
+                      {selectedAddressId === 'new' ? (
+                        <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={saveAddressToBook}
+                            onChange={(e) => setSaveAddressToBook(e.target.checked)}
+                            className="w-3.5 h-3.5 accent-slate-900"
+                          />
+                          <span>Save this address</span>
+                        </label>
+                      ) : (
+                        <span />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowAddressForm(false);
+                          const fallback = savedAddresses[0];
+                          if (fallback) {
+                            setSelectedAddressId(fallback.id);
+                            populateFormWithSavedAddress(fallback);
+                          }
+                        }}
+                        className="text-xs font-medium text-slate-500 hover:text-slate-900 cursor-pointer"
+                      >
+                        Use saved address
+                      </button>
+                    </div>
+                  )}
+
+                  {formError && (
+                    <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-600 text-xs font-medium">
+                      {formError}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    className="w-full py-3.5 rounded-xl bg-[#0B1215] hover:bg-black text-white text-sm font-semibold transition-colors cursor-pointer"
+                  >
+                    Continue
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
+
+          {/* STEP 3: PAYMENT OPTIONS */}
+          {step === 'payment' && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <MapPin className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                  <span className="text-slate-700 truncate">
+                    <strong className="text-slate-900">{addressForm.recipientName}</strong> ·{' '}
+                    {addressForm.city} - {addressForm.postalCode}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setStep('address')}
+                  className="text-teal-700 font-semibold hover:underline shrink-0 cursor-pointer"
+                >
+                  Change
+                </button>
+              </div>
+
+              <div>
+                <h2 className="text-lg font-bold text-slate-900">Payment options</h2>
+                <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-1">
+                  <Truck className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>
+                    Free delivery between {deliveryRange.start} – {deliveryRange.end}
+                  </span>
+                </p>
+              </div>
+
+              <div className="space-y-2.5">
+                {/* 1. Pay Now — Full Online (Recommended) */}
+                <label
+                  onClick={() => setPaymentMethod('Online')}
+                  className={`block p-3.5 rounded-xl border-[1.5px] cursor-pointer transition-all ${
+                    paymentMethod === 'Online'
+                      ? 'border-[#0F2429] bg-[#0F2429]/[0.03] shadow-xs'
+                      : 'border-slate-200 hover:border-slate-300 bg-white'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      checked={paymentMethod === 'Online'}
+                      onChange={() => setPaymentMethod('Online')}
+                      className="mt-1 w-4 h-4 accent-slate-900 cursor-pointer"
+                    />
+                    <div className="grow">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-sm font-semibold text-slate-900">
+                            Pay Now (UPI, Cards &amp; Wallets)
+                          </span>
+                          <span className="text-[10px] font-semibold bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded-full shrink-0">
+                            Recommended
+                          </span>
+                        </div>
+                        <span className="text-sm font-bold text-slate-900 shrink-0">
+                          ₹{grandTotal.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Instant payment via GPay, PhonePe, Paytm, Cards, or NetBanking
+                      </p>
+                    </div>
+                  </div>
+                </label>
+
+                {/* 2. Partial COD */}
+                <label
+                  onClick={() => setPaymentMethod('Partial_COD')}
+                  className={`block p-3.5 rounded-xl border-[1.5px] cursor-pointer transition-all ${
+                    paymentMethod === 'Partial_COD'
+                      ? 'border-[#0F2429] bg-[#0F2429]/[0.03] shadow-xs'
+                      : 'border-slate-200 hover:border-slate-300 bg-white'
+                  }`}
+                >
+                  <div className="flex items-start gap-2.5">
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      checked={paymentMethod === 'Partial_COD'}
+                      onChange={() => setPaymentMethod('Partial_COD')}
+                      className="mt-1 w-4 h-4 accent-slate-900 cursor-pointer"
+                    />
+                    <div className="grow">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-semibold text-slate-900">
+                          Cash on Delivery (30% Advance)
+                        </span>
+                        <span className="text-xs font-semibold text-slate-700 shrink-0">
+                          ₹{partialAdvanceAmount.toLocaleString('en-IN')} now
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 mt-1">
+                        Pay <strong>₹{partialAdvanceAmount.toLocaleString('en-IN')}</strong> now ·{' '}
+                        Pay <strong>₹{remainingCodAmount.toLocaleString('en-IN')}</strong> on
+                        delivery
+                      </p>
+                    </div>
+                  </div>
+                </label>
+              </div>
 
               {checkoutError && (
-                <div className="p-3 bg-red-50 border border-[#E63B2E] text-[#E63B2E] attiz-mono text-xs font-bold uppercase tracking-wider">
+                <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-red-600 text-xs font-medium">
                   {checkoutError}
                 </div>
               )}
 
-              <div className="flex flex-col sm:flex-row gap-3 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setCurrentStep(2)}
-                  className="py-3 px-5 border border-black/30 bg-white text-black hover:bg-black/5 transition-colors attiz-mono text-xs font-bold uppercase tracking-wider cursor-pointer"
-                >
-                  Back to Summary
-                </button>
-
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={handlePlaceOrder}
-                  className="grow py-4 px-6 border border-black bg-black text-[#FFCB05] hover:bg-[#E63B2E] hover:text-white transition-colors attiz-mono text-xs font-bold tracking-widest uppercase flex items-center justify-center space-x-2 cursor-pointer shadow-sm disabled:opacity-50"
-                >
-                  {isSubmitting ? (
-                    <span className="flex items-center space-x-2">
-                      <div className="w-4 h-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
-                      <span>Initiating Razorpay...</span>
-                    </span>
-                  ) : (
-                    <>
-                      <span>
-                        {paymentMethod === 'Partial_COD'
-                          ? `Pay ₹${partialAdvanceAmount.toLocaleString('en-IN')} Advance & Place Order`
-                          : `Pay Full ₹${grandTotal.toLocaleString('en-IN')} Now`}
-                      </span>
-                      <Check className="w-4 h-4" />
-                    </>
-                  )}
-                </button>
-              </div>
-
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={handlePayNow}
+                className="w-full py-3.5 rounded-xl bg-[#0B1215] hover:bg-black text-white text-sm font-semibold transition-colors flex items-center justify-center gap-2 cursor-pointer shadow-sm disabled:opacity-50"
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Opening Razorpay...</span>
+                  </>
+                ) : (
+                  <span>
+                    {paymentMethod === 'Partial_COD'
+                      ? `Pay ₹${partialAdvanceAmount.toLocaleString('en-IN')} & Confirm COD`
+                      : `Pay ₹${dueNowAmount.toLocaleString('en-IN')}`}
+                  </span>
+                )}
+              </button>
             </div>
           )}
 
-        </div>
-
-        {/* Security & Guarantees Footer */}
-        <div className="mt-8 pt-4 border-t border-black/10 flex flex-wrap items-center justify-center gap-6 text-[10px] attiz-mono text-black/80 uppercase tracking-wider">
-          <div className="flex items-center space-x-1.5">
-            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>256-Bit SSL &amp; Razorpay Verified</span>
-          </div>
-          <div className="flex items-center space-x-1.5">
-            <Truck className="w-4 h-4 text-black shrink-0" />
-            <span>Doorstep Shipping Across India</span>
+          <div className="pt-4 mt-4 border-t border-slate-100 flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+            <span>256-Bit Encrypted · Payments powered by Razorpay</span>
           </div>
         </div>
-
       </div>
+
+      {/* Order Confirmation Modal */}
+      {orderSuccess && (
+        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl p-7 max-w-sm w-full text-center shadow-2xl">
+            <div className="w-14 h-14 rounded-full bg-emerald-50 flex items-center justify-center mx-auto mb-4">
+              <CheckCircle2 className="w-8 h-8 text-emerald-600" />
+            </div>
+            <h2 className="text-xl font-bold text-slate-900 mb-1">Order Confirmed!</h2>
+            <p className="text-xs text-slate-600 mb-4">
+              Order ID: <strong className="text-slate-900">{orderSuccess.orderNumber}</strong>
+            </p>
+            <p className="text-xs text-slate-500 mb-5">
+              Redirecting you to your live order tracking page...
+            </p>
+            <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+              <div className="bg-[#0B1215] h-full animate-pulse w-full" />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

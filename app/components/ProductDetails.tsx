@@ -1211,13 +1211,22 @@ function ProductDetailsInner() {
                 const handleQuickAdd = (e: React.MouseEvent) => {
                   e.preventDefault();
                   e.stopPropagation();
+                  const selectedSize = prod.sizes ? prod.sizes.split(',')[0].trim() : 'M';
+                  const targetVariant =
+                    prod.product_variants?.find((v) => v.size === selectedSize) ||
+                    prod.product_variants?.[0];
                   addToCart({
                     ...prod,
+                    product_id: prod.id,
+                    variant_id: targetVariant?.id,
+                    sku: targetVariant?.sku,
                     price: finalPrice,
-                    discount: 0,
+                    discount: prod.discount || 0,
                     original_mrp: prod.price,
+                    gst_rate: prodGst,
                     quantity: 1,
-                    selectedSize: prod.sizes ? prod.sizes.split(',')[0].trim() : 'M',
+                    selectedSize,
+                    selectedColor: targetVariant?.color || '',
                   } as any, !isMobile);
                 };
 
