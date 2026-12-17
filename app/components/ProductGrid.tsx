@@ -16,8 +16,6 @@ interface ProductGridProps {
   initialCategories?: Category[];
 }
 
-const STANDARD_SIZE_ORDER = ['XS', 'S', 'M', 'L', 'XL', 'XXL', '3XL'];
-
 const getProductImages = (product: Product) => {
   const urls: string[] = [];
   if (product.image) urls.push(product.image);
@@ -58,7 +56,6 @@ function ProductGridInner({ initialProducts, initialCategories }: ProductGridPro
 
   const [selectedCategory, setSelectedCategory] = useState('All Collections');
   const [selectedSort, setSelectedSort] = useState('latest');
-  const [selectedSize, setSelectedSize] = useState<string>('ALL');
   const [inStockOnly, setInStockOnly] = useState<boolean>(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [isMobile, setIsMobile] = useState(false);
@@ -176,30 +173,6 @@ function ProductGridInner({ initialProducts, initialCategories }: ProductGridPro
 
   const qParam = searchParams.get('q');
 
-  const availableSizes = React.useMemo(() => {
-    const sizeSet = new Set<string>();
-    allProducts.forEach((product) => {
-      product.product_variants?.forEach((v) => {
-        if (v.size) sizeSet.add(v.size.trim().toUpperCase());
-      });
-      if (product.sizes) {
-        product.sizes
-          .split(',')
-          .map((s) => s.trim().toUpperCase())
-          .filter(Boolean)
-          .forEach((s) => sizeSet.add(s));
-      }
-    });
-    return Array.from(sizeSet).sort((a, b) => {
-      const idxA = STANDARD_SIZE_ORDER.indexOf(a);
-      const idxB = STANDARD_SIZE_ORDER.indexOf(b);
-      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
-      if (idxA !== -1) return -1;
-      if (idxB !== -1) return 1;
-      return a.localeCompare(b);
-    });
-  }, [allProducts]);
-
   const filteredProducts = allProducts.filter((product) => {
     if (activeFilterCatIds) {
       const pCats = product.category_ids || (product.category_id ? [product.category_id] : []);
@@ -212,24 +185,6 @@ function ProductGridInner({ initialProducts, initialCategories }: ProductGridPro
       const catMatch = product.category?.name?.toLowerCase().includes(query);
       const descMatch = product.description?.toLowerCase().includes(query);
       if (!titleMatch && !catMatch && !descMatch) return false;
-    }
-    if (selectedSize !== 'ALL') {
-      const variants = product.product_variants || [];
-      if (variants.length > 0) {
-        const hasSize = variants.some((v) => {
-          const matchesSize =
-            v.size?.trim().toUpperCase() === selectedSize ||
-            v.mens_size?.trim().toUpperCase() === selectedSize ||
-            v.womens_size?.trim().toUpperCase() === selectedSize;
-          return matchesSize && (!inStockOnly || Number(v.stock ?? 0) > 0);
-        });
-        if (!hasSize) return false;
-      } else {
-        const legacySizes = (product.sizes || '')
-          .split(',')
-          .map((s) => s.trim().toUpperCase());
-        if (!legacySizes.includes(selectedSize)) return false;
-      }
     }
     if (inStockOnly) {
       const totalStock = product.product_variants?.length
@@ -329,7 +284,7 @@ function ProductGridInner({ initialProducts, initialCategories }: ProductGridPro
   });
 
   // Reset to page 1 whenever filters or sort change
-  useEffect(() => { setCurrentPage(1); }, [filterParam, selectedSort, selectedCategory, selectedSize, inStockOnly, qParam]);
+  useEffect(() => { setCurrentPage(1); }, [filterParam, selectedSort, selectedCategory, inStockOnly, qParam]);
 
   const totalPages = Math.ceil(sortedProducts.length / ITEMS_PER_PAGE);
   const paginatedProducts = sortedProducts.slice(
@@ -345,10 +300,9 @@ function ProductGridInner({ initialProducts, initialCategories }: ProductGridPro
 
   const hasFilter = !!filterParam && filterParam !== 'All' && filterParam !== 'All Collections';
   const isAllCollectionsActive = parentParam === 'All Collections' || filterParam === 'All Collections';
-  const hasActiveFilter = (parentParam && parentParam !== 'All Collections') || secondaryParam || subcategoryParam || categoryParam || selectedSize !== 'ALL' || inStockOnly || !!qParam;
+  const hasActiveFilter = (parentParam && parentParam !== 'All Collections') || secondaryParam || subcategoryParam || categoryParam || inStockOnly || !!qParam;
 
   const handleResetFilters = () => {
-    setSelectedSize('ALL');
     setInStockOnly(false);
     setSelectedSort('latest');
     router.push('/?parent=All+Collections');
@@ -472,43 +426,6 @@ function ProductGridInner({ initialProducts, initialCategories }: ProductGridPro
                 })}
               </div>
             )}
-
-            {/* Quick Size Filter Chips */}
-            {availableSizes.length > 0 && (
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 border-t border-black/5 pt-3.5">
-                <span className="attiz-mono text-[9px] font-bold tracking-[0.2em] text-black/80 uppercase mr-1">
-                  Size:
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedSize('ALL')}
-                  className={`px-2.5 py-1 attiz-mono text-[10px] font-bold tracking-wider uppercase border transition-all cursor-pointer ${
-                    selectedSize === 'ALL'
-                      ? 'bg-black text-[#FFCB05] border-black'
-                      : 'bg-white text-black/80 border-black/15 hover:border-black'
-                  }`}
-                >
-                  All
-                </button>
-                {availableSizes.map((sz) => {
-                  const isSizeActive = selectedSize === sz;
-                  return (
-                    <button
-                      type="button"
-                      key={sz}
-                      onClick={() => setSelectedSize(isSizeActive ? 'ALL' : sz)}
-                      className={`px-2.5 py-1 attiz-mono text-[10px] font-bold tracking-wider uppercase border transition-all cursor-pointer ${
-                        isSizeActive
-                          ? 'bg-black text-[#FFCB05] border-black shadow-[2px_2px_0_0_#E63B2E]'
-                          : 'bg-white text-black/85 border-black/15 hover:border-black'
-                      }`}
-                    >
-                      {sz}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
           </div>
         </div>
 
@@ -521,7 +438,6 @@ function ProductGridInner({ initialProducts, initialCategories }: ProductGridPro
               {secondaryParam && <><span className="text-black/90">→</span><span className="text-black font-bold">{secondaryParam}</span></>}
               {subcategoryParam && <><span className="text-black/90">→</span><span className="text-black font-bold">{subcategoryParam}</span></>}
               {qParam && <><span className="text-black/90">•</span><span className="text-black font-bold">&ldquo;{qParam}&rdquo;</span></>}
-              {selectedSize !== 'ALL' && <><span className="text-black/90">•</span><span className="text-black font-bold">Size {selectedSize}</span></>}
               {inStockOnly && <><span className="text-black/90">•</span><span className="text-emerald-700 font-bold">In Stock</span></>}
               <span className="ml-1 px-2 py-0.5 bg-black/10 text-[10px] text-black font-bold">{sortedProducts.length} items</span>
             </div>

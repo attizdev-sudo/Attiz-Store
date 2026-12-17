@@ -7,6 +7,7 @@ import { ArrowUp, PhoneCall } from 'lucide-react';
 export default function FloatingWidgets() {
   const [isVisible, setIsVisible] = useState(false);
   const pathname = usePathname();
+  const isHomePage = pathname === '/';
   const isProductPage = pathname?.startsWith('/product/');
   const mobileBottomClass = isProductPage ? 'bottom-[132px] lg:bottom-6' : 'bottom-[72px] sm:bottom-6';
 
@@ -33,17 +34,19 @@ export default function FloatingWidgets() {
         <ArrowUp className="w-4 h-4 sm:w-5 sm:h-5 animate-pulse" />
       </button>
 
-      <div className={`fixed ${mobileBottomClass} right-3.5 sm:right-6 z-40 flex flex-col space-y-3`}>
-        <button
-          type="button"
-          onClick={openWhatsApp}
-          className="w-9 h-9 sm:w-12 sm:h-12 rounded-full bg-[#25D366] hover:bg-[#128C7E] border border-black text-white shadow-lg flex items-center justify-center transition-all duration-300 hover:scale-110 cursor-pointer group"
-          title="WhatsApp Support"
-          aria-label="Chat on WhatsApp support"
-        >
-          <PhoneCall className="w-4 h-4 sm:w-5 sm:h-5 group-hover:scale-110 transition-transform duration-300" />
-        </button>
-      </div>
+      {isHomePage && (
+        <div className={`fixed ${mobileBottomClass} right-3.5 sm:right-6 z-40 flex flex-col space-y-3`}>
+          <button
+            type="button"
+            onClick={openWhatsApp}
+            className="w-9 h-9 sm:w-12 sm:h-12 rounded-full bg-[#25D366] hover:bg-[#128C7E] border border-black text-white shadow-lg flex items-center justify-center transition-all duration-300 hover:scale-110 cursor-pointer group"
+            title="WhatsApp Support"
+            aria-label="Chat on WhatsApp support"
+          >
+            <PhoneCall className="w-4 h-4 sm:w-5 sm:h-5 group-hover:scale-110 transition-transform duration-300" />
+          </button>
+        </div>
+      )}
     </>
   );
 }
