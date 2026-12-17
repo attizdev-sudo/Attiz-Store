@@ -58,7 +58,8 @@ function ProductDetailsInner() {
   const { isWishlisted: checkIsWishlisted, toggleWishlist } = useWishlist();
   const { user } = useAuth();
 
-  const product = products.find((p) => p.id === id);
+  const decodedId = id ? decodeURIComponent(id) : '';
+  const product = products.find((p) => p.id === decodedId || (p.slug && p.slug === decodedId));
 
   // Smart, contextual "You May Also Like" recommendation engine
   const relatedProducts = React.useMemo(() => {
@@ -115,6 +116,8 @@ function ProductDetailsInner() {
   const mainImageRef = useRef<HTMLImageElement>(null);
   const thumbnailScrollRef = useRef<HTMLDivElement>(null);
   const sizeSectionRef = useRef<HTMLDivElement>(null);
+  const ctaSectionRef = useRef<HTMLDivElement>(null);
+  const [showStickyBuyBar, setShowStickyBuyBar] = useState(false);
 
   const scrollThumbnails = (direction: 'left' | 'right') => {
     if (thumbnailScrollRef.current) {
@@ -154,6 +157,17 @@ function ProductDetailsInner() {
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
+
+  useEffect(() => {
+    const el = ctaSectionRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      ([entry]) => setShowStickyBuyBar(!entry.isIntersecting),
+      { threshold: 0.1 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [product?.id]);
 
   useEffect(() => {
     setIsNavigatingBuyNow(false);
@@ -877,11 +891,18 @@ function ProductDetailsInner() {
                 })()}
               </div>
 
-              {isOutOfStock && (
+              {isOutOfStock ? (
                 <span className="inline-flex items-center space-x-1.5 attiz-mono text-[9px] font-bold text-white tracking-wider uppercase mb-4 bg-[#E63B2E] border-2 border-black px-2.5 py-1 w-max">
                   <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
                   <span>Out of Stock</span>
                 </span>
+              ) : (
+                activeVariant && activeVariant.stock > 0 && activeVariant.stock <= 5 && (
+                  <span className="inline-flex items-center space-x-1.5 attiz-mono text-[9.5px] font-bold text-black tracking-wider uppercase mb-3 bg-[#FFCB05]/30 border border-black px-2.5 py-1 w-max">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#E63B2E] animate-pulse" />
+                    <span>Only {activeVariant.stock} left in stock — Selling fast</span>
+                  </span>
+                )
               )}
 
               {/* Size Section with Scroll Ref & Highlight Indicator */}
@@ -1072,13 +1093,15 @@ function ProductDetailsInner() {
                 </div>
 
                 {/* Action buttons (Add to Cart & Buy Now) — rendered inline on Mobile & Desktop */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5 pt-2">
+                <div ref={ctaSectionRef} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5 pt-2">
                   <button
                     disabled={isOutOfStock}
                     onClick={handleAddToCart}
                     className={`w-full py-3 border-[3px] attiz-display text-xs tracking-[0.15em] uppercase transition-all ${isOutOfStock
                       ? 'border-black/15 text-black/30 bg-black/[0.02] cursor-not-allowed'
-                      : 'border-black text-black bg-white shadow-[3px_3px_0_0_#111111] hover:bg-black hover:text-[#FFCB05] hover:shadow-[1.5px_1.5px_0_0_#111111] hover:translate-x-[1.5px] hover:translate-y-[1.5px] cursor-pointer'
+                      : isAddedToast
+                        ? 'border-black text-white bg-emerald-600 shadow-[3px_3px_0_0_#111111] cursor-pointer'
+                        : 'border-black text-black bg-white shadow-[3px_3px_0_0_#111111] hover:bg-black hover:text-[#FFCB05] hover:shadow-[1.5px_1.5px_0_0_#111111] hover:translate-x-[1.5px] hover:translate-y-[1.5px] cursor-pointer'
                       }`}
                   >
                     {isAddedToast ? 'Added to Cart ✓' : (isOutOfStock ? 'Out of Stock' : 'Add to Cart')}
@@ -1101,6 +1124,16 @@ function ProductDetailsInner() {
                     )}
                   </button>
                 </div>
+                {isAddedToast && (
+                  <button
+                    type="button"
+                    onClick={() => setIsCartOpen(true)}
+                    className="w-full py-2 border-2 border-black bg-[#FFCB05] text-black attiz-mono text-[10px] font-black tracking-widest uppercase hover:bg-black hover:text-[#FFCB05] transition-colors cursor-pointer flex items-center justify-center gap-1.5"
+                  >
+                    <ShoppingBag className="w-3.5 h-3.5" />
+                    <span>View Cart &amp; Checkout →</span>
+                  </button>
+                )}
 
                 {/* Estimated Delivery Expectation Card */}
                 <div className="bg-[#FAF8F5] border-2 border-black p-3 sm:p-3.5 mt-4 flex items-center space-x-2.5 sm:space-x-3 shadow-[3px_3px_0_0_#111111]">
@@ -1190,7 +1223,7 @@ function ProductDetailsInner() {
 
                 return (
                   <div key={prod.id} className="group relative flex flex-col justify-between">
-                    <Link href={`/product/${prod.id}`} className="flex flex-col h-full relative">
+                    <Link href={`/product/${prod.slug || prod.id}`} className="flex flex-col h-full relative">
 
                       {/* Media container */}
                       <div className="relative aspect-[3/4] bg-[#F0EDE6] overflow-hidden transition-all duration-500 ease-out group-hover:shadow-xl group-hover:shadow-black/5">
@@ -1340,6 +1373,63 @@ function ProductDetailsInner() {
                 </button>
               </div>
 
+            </div>
+          </div>
+        )}
+
+        {/* Sticky Mobile Bottom Buy Bar */}
+        {showStickyBuyBar && !isSizeChartOpen && !isZoomed && (
+          <div className="lg:hidden fixed bottom-[56px] inset-x-0 z-40 bg-[#FAF8F5]/95 backdrop-blur-md border-t-[3px] border-black px-3 py-2.5 shadow-[0_-4px_12px_rgba(0,0,0,0.08)]">
+            <div className="max-w-7xl mx-auto flex items-center justify-between gap-2.5">
+              <div className="min-w-0">
+                {(() => {
+                  const activeGst = activeVariant?.gst_rate || 0;
+                  const taxableDisplay = Math.max(0, displayPrice * (1 - displayDiscount / 100));
+                  const stickyPrice = Math.round(taxableDisplay * (1 + activeGst / 100));
+                  return (
+                    <span className="attiz-display text-base text-black block leading-none">
+                      ₹{stickyPrice.toLocaleString('en-IN')}
+                    </span>
+                  );
+                })()}
+                <button
+                  type="button"
+                  onClick={() => sizeSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                  className="attiz-mono text-[9px] font-bold text-black/80 uppercase tracking-wider truncate block mt-0.5 underline cursor-pointer"
+                >
+                  {isCoupleProduct
+                    ? (mensSize && womensSize ? `M:${mensSize} / W:${womensSize}` : 'Select Sizes')
+                    : (selectedSize ? `Size: ${selectedSize}` : 'Select Size')}
+                </button>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={isOutOfStock}
+                  onClick={handleAddToCart}
+                  className={`px-3 py-2 border-2 border-black attiz-mono text-[10px] font-black uppercase tracking-wider cursor-pointer ${
+                    isOutOfStock
+                      ? 'bg-black/5 text-black/35 border-black/15 cursor-not-allowed'
+                      : isAddedToast
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-white text-black'
+                  }`}
+                >
+                  {isAddedToast ? 'Added ✓' : 'Add'}
+                </button>
+                <button
+                  type="button"
+                  disabled={isOutOfStock || isNavigatingBuyNow}
+                  onClick={handleBuyNow}
+                  className={`px-3.5 py-2 border-2 border-black attiz-mono text-[10px] font-black uppercase tracking-wider cursor-pointer ${
+                    isOutOfStock || isNavigatingBuyNow
+                      ? 'bg-black/10 text-black/35 border-black/15 cursor-not-allowed'
+                      : 'bg-[#E63B2E] text-white shadow-[2px_2px_0_0_#111111]'
+                  }`}
+                >
+                  {isOutOfStock ? 'Sold Out' : (isNavigatingBuyNow ? 'Wait...' : 'Buy Now')}
+                </button>
+              </div>
             </div>
           </div>
         )}

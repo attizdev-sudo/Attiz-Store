@@ -1,7 +1,8 @@
 'use client';
 
-import React, { createContext, useState, useEffect, useContext, useRef } from 'react';
+import React, { createContext, useState, useEffect, useContext, useRef, useCallback } from 'react';
 import type { Product, Category, Order, Banner, EditorialBanner, LookbookStyle, LookbookSettings } from '@/lib/types';
+import { DEFAULT_LOOKBOOK_SETTINGS, enrichProducts, type PublicCatalogSnapshot } from '@/lib/catalog';
 
 export type { Product, Category, Order, Banner, EditorialBanner, LookbookStyle, LookbookSettings };
 
@@ -14,6 +15,7 @@ interface StoreContextValue {
   lookbookStyles: LookbookStyle[];
   lookbookSettings: LookbookSettings;
   dbLoading: boolean;
+  hydrateCatalog: (snapshot: PublicCatalogSnapshot) => void;
   refreshData: () => Promise<void>;
   fetchOrders: () => Promise<void>;
   addProduct: (data: Partial<Product>) => Promise<{ data: unknown; error: unknown }>;
@@ -61,17 +63,6 @@ async function apiFetch(url: string, options?: RequestInit) {
   }
 }
 
-const DEFAULT_LOOKBOOK_SETTINGS: LookbookSettings = {
-  category_id: 'all',
-  category_name: 'All Collections',
-  title: 'TRENDING COLLECTION',
-  subtitle: 'Handpicked bestsellers & top-rated garments loved by our community.',
-  tag: 'MOST POPULAR',
-  is_enabled: true,
-  accent_color: '#FFCB05',
-  limit_count: 10,
-};
-
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -84,59 +75,23 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const isFetchingRef = useRef(false);
 
+  const hydrateCatalog = useCallback((snapshot: PublicCatalogSnapshot) => {
+    setProducts((prev) => (prev.length > 0 ? prev : snapshot.products));
+    setCategories((prev) => (prev.length > 0 ? prev : snapshot.categories));
+    setBanners((prev) => (prev.length > 0 ? prev : snapshot.banners));
+    setEditorialBanners((prev) => (prev.length > 0 ? prev : snapshot.editorialBanners));
+    setLookbookStyles((prev) => (prev.length > 0 ? prev : snapshot.lookbookStyles));
+    setLookbookSettings((prev) => snapshot.lookbookSettings || prev);
+    setDbLoading(false);
+  }, []);
+
   const fetchProductsOnly = async () => {
     try {
       const sessionToken = getSessionToken();
       const headers = sessionToken ? { 'x-attiz-session': sessionToken } : undefined;
       const res = await fetch('/api/products', { credentials: 'include', headers });
       const data = await res.json();
-      const enrichedProducts = Array.isArray(data)
-        ? data.map((p: any) => {
-          const variants = p.product_variants || [];
-          const uniqueSizes = Array.from(new Set(variants.map((v: any) => v.size))).join(',');
-          const uniqueColors = Array.from(new Set(variants.map((v: any) => v.color))).join(',');
-          const totalStock = variants.reduce((sum: number, v: any) => sum + (v.stock || 0), 0);
-          const firstVariant = variants[0];
-          const price = firstVariant ? parseFloat(String(firstVariant.price)) : 0;
-          const discount = firstVariant ? parseFloat(String(firstVariant.discount || 0)) : 0;
-
-          const imageUrls: string[] = [];
-          if (p.image && typeof p.image === 'string' && p.image.trim()) {
-            imageUrls.push(p.image.trim());
-          }
-          variants.forEach((v: any) => {
-            v.product_variant_images?.forEach((img: any) => {
-              if (img.image_url && typeof img.image_url === 'string' && img.image_url.trim()) {
-                const url = img.image_url.trim();
-                if (!imageUrls.includes(url)) {
-                  imageUrls.push(url);
-                }
-              }
-            });
-          });
-          if (p.images && typeof p.images === 'string') {
-            p.images.split(',').map((s: string) => s.trim()).filter(Boolean).forEach((url: string) => {
-              if (!imageUrls.includes(url)) {
-                imageUrls.push(url);
-              }
-            });
-          }
-          const image = imageUrls[0] || p.image || 'https://images.unsplash.com/photo-1586790170083-2f9ceadc732d?w=600';
-          const images = imageUrls.join(',');
-
-          return {
-            ...p,
-            price,
-            discount,
-            image,
-            images,
-            sizes: uniqueSizes,
-            colors: uniqueColors,
-            stock: totalStock,
-          };
-        })
-        : [];
-      setProducts(enrichedProducts);
+      setProducts(enrichProducts(data));
     } catch (e) {
       console.error('Error fetching products:', e);
     }
@@ -349,7 +304,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <StoreContext.Provider value={{
-      products, categories, orders, banners, editorialBanners, lookbookStyles, lookbookSettings, dbLoading, refreshData, fetchOrders: fetchOrdersOnly,
+      products, categories, orders, banners, editorialBanners, lookbookStyles, lookbookSettings, dbLoading, hydrateCatalog, refreshData, fetchOrders: fetchOrdersOnly,
       addProduct, editProduct, deleteProduct,
       addCategory, updateCategory, deleteCategory,
       addBanner, updateBanner, deleteBanner,

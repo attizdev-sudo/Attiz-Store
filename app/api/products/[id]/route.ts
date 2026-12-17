@@ -8,7 +8,10 @@ type Params = Promise<{ id: string }>;
 /** GET /api/products/:id */
 export async function GET(_: Request, { params }: { params: Params }) {
   const { id } = await params;
-  const { data, error } = await supabase
+  const decoded = decodeURIComponent(id);
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(decoded);
+
+  const query = supabase
     .from('products')
     .select(`
       *,
@@ -21,9 +24,12 @@ export async function GET(_: Request, { params }: { params: Params }) {
           *
         )
       )
-    `)
-    .eq('id', id)
-    .single();
+    `);
+
+  const { data, error } = await (isUuid
+    ? query.eq('id', decoded)
+    : query.eq('slug', decoded)
+  ).single();
   if (error) return NextResponse.json({ error: error.message }, { status: 404 });
   const formatted = {
     ...data,

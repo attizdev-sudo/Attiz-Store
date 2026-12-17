@@ -1,5 +1,17 @@
+import type { Metadata } from 'next';
 import React from 'react';
 import Link from 'next/link';
+
+export const metadata: Metadata = {
+  title: 'About Us',
+  description: 'Discover the story behind ATTIZ® — modern streetwear crafted with premium fabrics, bold silhouettes, and everyday comfort.',
+  alternates: { canonical: '/about' },
+  openGraph: {
+    title: 'About Us | ATTIZ®',
+    description: 'Discover the story behind ATTIZ® — modern streetwear crafted with premium fabrics and bold silhouettes.',
+    url: '/about',
+  },
+};
 
 export default function AboutPage() {
   return (

@@ -6,11 +6,12 @@ import Link from 'next/link';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useStore } from '@/context/StoreContext';
 import AttizLoader from '@/app/components/AttizLoader';
+import type { Banner } from '@/lib/types';
 
-export default function HeroCarousel() {
+export default function HeroCarousel({ initialBanners }: { initialBanners?: Banner[] }) {
   const [currentSlide, setCurrentSlide] = useState(0);
   const { banners, dbLoading } = useStore();
-  const slides = banners || [];
+  const slides = (banners && banners.length > 0) ? banners : (initialBanners || []);
 
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
   const [touchEndX, setTouchEndX] = useState<number | null>(null);

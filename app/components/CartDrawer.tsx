@@ -190,20 +190,28 @@ export default function CartDrawer() {
           {cartItems.length > 0 && (
             <div className="p-3.5 sm:p-4 border-t-2 border-black bg-[#FAF8F5] space-y-2.5 shrink-0">
               <div className="space-y-1 text-[11px] attiz-mono">
-                <div className="flex justify-between items-center text-black/75 uppercase">
+                <div className="flex justify-between items-center text-black/80 uppercase">
                   <span>Subtotal</span>
                   <span className="font-bold text-black">₹{subtotal.toLocaleString('en-IN')}</span>
                 </div>
-                <div className="flex justify-between items-center text-black/75 uppercase">
+                <div className="flex justify-between items-center text-black/80 uppercase">
                   <span>Estimated Shipping</span>
-                  <span className="font-bold text-emerald-700">FREE</span>
+                  <span className="font-bold text-emerald-700">FREE PAN-INDIA</span>
                 </div>
                 <div className="pt-1.5 border-t border-black/10 flex justify-between items-center">
-                  <span className="attiz-display text-xs sm:text-sm uppercase text-black font-bold">Estimated Total</span>
+                  <div>
+                    <span className="attiz-display text-xs sm:text-sm uppercase text-black font-bold block leading-none">Estimated Total</span>
+                    <span className="attiz-mono text-[8.5px] font-bold text-emerald-700 uppercase">Inclusive of all taxes</span>
+                  </div>
                   <span className="attiz-mono text-base font-black text-[#E63B2E]">
                     ₹{subtotal.toLocaleString('en-IN')}
                   </span>
                 </div>
+              </div>
+
+              <div className="flex items-center justify-center gap-2 py-1.5 px-2 bg-white border border-black/15 text-[9px] attiz-mono font-bold text-black/85 uppercase tracking-wider">
+                <Truck className="w-3.5 h-3.5 text-[#E63B2E] shrink-0" />
+                <span>30% Partial COD &amp; Instant UPI Available</span>
               </div>
 
               {/* Action Buttons */}
@@ -227,9 +235,9 @@ export default function CartDrawer() {
                 </button>
               </div>
 
-              <div className="flex items-center justify-center space-x-1.5 text-[8.5px] attiz-mono text-black/70 uppercase tracking-widest">
-                <ShieldCheck className="w-3 h-3 text-emerald-600" />
-                <span>Encrypted & 100% Secure Checkout</span>
+              <div className="flex items-center justify-center space-x-1.5 text-[9px] attiz-mono text-black/80 uppercase tracking-widest">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>256-Bit Encrypted Razorpay Checkout</span>
               </div>
             </div>
           )}

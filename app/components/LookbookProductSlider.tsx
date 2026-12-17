@@ -8,7 +8,7 @@ import { useStore } from '@/context/StoreContext';
 import { useCart } from '@/context/CartContext';
 import { useWishlist } from '@/context/WishlistContext';
 import { SafeImage } from '@/app/components/SafeImage';
-import type { Product } from '@/lib/types';
+import type { Category, LookbookSettings, Product } from '@/lib/types';
 
 function getProductImages(product: Product): { primary: string; secondary?: string } {
   const urls: string[] = [];
@@ -40,9 +40,30 @@ function getProductImages(product: Product): { primary: string; secondary?: stri
   };
 }
 
-export default function LookbookProductSlider() {
+interface LookbookSliderProps {
+  initialProducts?: Product[];
+  initialCategories?: Category[];
+  initialLookbookSettings?: LookbookSettings;
+}
+
+export default function LookbookProductSlider({
+  initialProducts,
+  initialCategories,
+  initialLookbookSettings,
+}: LookbookSliderProps) {
   const router = useRouter();
-  const { products: allProducts, categories: allCategories, lookbookSettings, dbLoading } = useStore();
+  const {
+    products: storeProducts,
+    categories: storeCategories,
+    lookbookSettings: storeLookbookSettings,
+    dbLoading,
+  } = useStore();
+  const allProducts = storeProducts.length > 0 ? storeProducts : (initialProducts || []);
+  const allCategories = storeCategories.length > 0 ? storeCategories : (initialCategories || []);
+  const lookbookSettings =
+    storeProducts.length > 0 || !initialLookbookSettings
+      ? storeLookbookSettings
+      : initialLookbookSettings;
   const { addToCart } = useCart();
   const { isWishlisted, toggleWishlist, togglingIds } = useWishlist();
 
@@ -301,7 +322,7 @@ export default function LookbookProductSlider() {
                   key={product.id}
                   className="w-[160px] xs:w-[180px] sm:w-[240px] md:w-[260px] shrink-0 snap-start group relative flex flex-col justify-between"
                 >
-                  <Link href={`/product/${product.id}`} className="flex flex-col h-full relative">
+                  <Link href={`/product/${product.slug || product.id}`} className="flex flex-col h-full relative">
 
                     {/* Media Container (ProductGrid Style aspect-[3/4]) */}
                     <div className="relative aspect-[3/4] bg-[#F0EDE6] overflow-hidden transition-all duration-500 ease-out group-hover:shadow-xl group-hover:shadow-black/5">
