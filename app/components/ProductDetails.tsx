@@ -11,6 +11,7 @@ import { useWishlist } from '@/context/WishlistContext';
 import { useAuth } from '@/context/AuthContext';
 import { SafeImage } from '@/app/components/SafeImage';
 import AttizLoader from '@/app/components/AttizLoader';
+import { getRelatedProducts } from '@/lib/related-products';
 import type { CartItem, Product } from '@/lib/types';
 
 const getProductImages = (product: Product) => {
@@ -51,9 +52,10 @@ const sortSizes = (sizes: string[]): string[] => {
 interface ProductDetailsProps {
   initialProduct?: Product | null;
   initialCategory?: { id: string; name: string; slug: string } | null;
+  initialRelatedProducts?: Product[];
 }
 
-function ProductDetailsInner({ initialProduct }: ProductDetailsProps) {
+function ProductDetailsInner({ initialProduct, initialRelatedProducts }: ProductDetailsProps) {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -69,40 +71,13 @@ function ProductDetailsInner({ initialProduct }: ProductDetailsProps) {
     initialProduct ||
     null;
 
-  // Smart, contextual "You May Also Like" recommendation engine
+  // Smart, contextual "You May Also Like" recommendation engine (10 related items)
   const relatedProducts = React.useMemo(() => {
-    if (!product || !products || products.length <= 1) return [];
-
-    const otherProducts = products.filter((p) => p.id !== product.id);
-    const currentTitleWords = product.title.toLowerCase().split(/\s+/).filter((w) => w.length > 3);
-    const productCatIds = product.category_ids || (product.category_id ? [product.category_id] : []);
-
-    const scoredProducts = otherProducts.map((p) => {
-      let score = 0;
-      const pCatIds = p.category_ids || (p.category_id ? [p.category_id] : []);
-      const catMatches = pCatIds.filter((c) => productCatIds.includes(c)).length;
-      score += catMatches * 5;
-
-      const pTitle = p.title.toLowerCase();
-      currentTitleWords.forEach((word) => {
-        if (pTitle.includes(word)) score += 3;
-      });
-
-      // Deterministic seed based on product.id & p.id so each product page receives a unique, varied selection
-      let seed = 0;
-      const seedStr = (product.id || '') + (p.id || '');
-      for (let i = 0; i < seedStr.length; i++) {
-        seed = (seed << 5) - seed + seedStr.charCodeAt(i);
-        seed |= 0;
-      }
-      score += Math.abs(seed) % 10;
-
-      return { product: p, score };
-    });
-
-    scoredProducts.sort((a, b) => b.score - a.score);
-    return scoredProducts.slice(0, 4).map((sp) => sp.product);
-  }, [product, products]);
+    if (products && products.length > 1) {
+      return getRelatedProducts(product, products, 10);
+    }
+    return initialRelatedProducts || [];
+  }, [product, products, initialRelatedProducts]);
 
   const [selectedSize, setSelectedSize] = useState<string>('');
   const [mensSize, setMensSize] = useState<string>('');
@@ -127,12 +102,123 @@ function ProductDetailsInner({ initialProduct }: ProductDetailsProps) {
   const [isImageLoading, setIsImageLoading] = useState(false);
   const dragStart = useRef({ x: 0, y: 0 });
   const lastClickTime = useRef(0);
-  const swipeStartX = useRef<number | null>(null);
+  const swipeStartPos = useRef<{ x: number; y: number } | null>(null);
   const mainImageRef = useRef<HTMLImageElement>(null);
   const thumbnailScrollRef = useRef<HTMLDivElement>(null);
+  const relatedScrollRef = useRef<HTMLDivElement>(null);
+  const [canScrollRelatedLeft, setCanScrollRelatedLeft] = useState(false);
+  const [canScrollRelatedRight, setCanScrollRelatedRight] = useState(false);
   const sizeSectionRef = useRef<HTMLDivElement>(null);
   const ctaSectionRef = useRef<HTMLDivElement>(null);
   const [showStickyBuyBar, setShowStickyBuyBar] = useState(false);
+
+  const updateRelatedScrollState = () => {
+    const el = relatedScrollRef.current;
+    if (!el) return;
+    setCanScrollRelatedLeft(el.scrollLeft > 4);
+    setCanScrollRelatedRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  };
+
+  const [isDraggingRelated, setIsDraggingRelated] = useState(false);
+  const relatedDragRef = useRef({ active: false, startX: 0, scrollLeft: 0, moved: false });
+  const relatedAnimFrameRef = useRef<number | null>(null);
+
+  const cancelRelatedScrollAnimation = () => {
+    if (relatedAnimFrameRef.current !== null) {
+      cancelAnimationFrame(relatedAnimFrameRef.current);
+      relatedAnimFrameRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    updateRelatedScrollState();
+    const timer = setTimeout(updateRelatedScrollState, 150);
+    window.addEventListener('resize', updateRelatedScrollState);
+    return () => {
+      clearTimeout(timer);
+      cancelRelatedScrollAnimation();
+      window.removeEventListener('resize', updateRelatedScrollState);
+    };
+  }, [relatedProducts.length]);
+
+  const scrollRelatedSlider = (direction: 'left' | 'right') => {
+    const el = relatedScrollRef.current;
+    if (!el) return;
+    cancelRelatedScrollAnimation();
+
+    const step = el.clientWidth * 0.75;
+    const startLeft = el.scrollLeft;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    const targetLeft = Math.max(
+      0,
+      Math.min(maxScroll, startLeft + (direction === 'left' ? -step : step))
+    );
+    const distance = targetLeft - startLeft;
+    if (Math.abs(distance) < 1) return;
+
+    const duration = 420;
+    const startTime = performance.now();
+
+    const animate = (now: number) => {
+      const elapsed = now - startTime;
+      const t = Math.min(1, elapsed / duration);
+      // Cubic ease-out for silky smooth deceleration
+      const eased = 1 - Math.pow(1 - t, 3);
+      el.scrollLeft = startLeft + distance * eased;
+      updateRelatedScrollState();
+      if (t < 1) {
+        relatedAnimFrameRef.current = requestAnimationFrame(animate);
+      } else {
+        relatedAnimFrameRef.current = null;
+      }
+    };
+
+    relatedAnimFrameRef.current = requestAnimationFrame(animate);
+  };
+
+  const handleRelatedMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const el = relatedScrollRef.current;
+    if (!el) return;
+    cancelRelatedScrollAnimation();
+    relatedDragRef.current = {
+      active: true,
+      startX: e.pageX - el.offsetLeft,
+      scrollLeft: el.scrollLeft,
+      moved: false,
+    };
+    setIsDraggingRelated(true);
+  };
+
+  const handleRelatedMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!relatedDragRef.current.active) return;
+    const el = relatedScrollRef.current;
+    if (!el) return;
+    const x = e.pageX - el.offsetLeft;
+    const delta = x - relatedDragRef.current.startX;
+    if (Math.abs(delta) > 5) {
+      relatedDragRef.current.moved = true;
+    }
+    e.preventDefault();
+    el.scrollLeft = relatedDragRef.current.scrollLeft - delta * 1.25;
+  };
+
+  const stopRelatedDrag = () => {
+    if (!relatedDragRef.current.active) return;
+    relatedDragRef.current.active = false;
+    setIsDraggingRelated(false);
+    // Delay clearing moved flag slightly so onClickCapture blocks accidental link navigation
+    setTimeout(() => {
+      relatedDragRef.current.moved = false;
+    }, 50);
+  };
+
+  const handleRelatedClickCapture = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (relatedDragRef.current.moved) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  };
 
   const scrollThumbnails = (direction: 'left' | 'right') => {
     if (thumbnailScrollRef.current) {
@@ -582,7 +668,7 @@ function ProductDetailsInner({ initialProduct }: ProductDetailsProps) {
       }
       lastClickTime.current = 0;
       setIsDragging(false);
-      swipeStartX.current = null;
+      swipeStartPos.current = null;
       return;
     }
     lastClickTime.current = currentTime;
@@ -592,7 +678,7 @@ function ProductDetailsInner({ initialProduct }: ProductDetailsProps) {
       setIsDragging(true);
       dragStart.current = { x: touch.clientX - panOffset.x, y: touch.clientY - panOffset.y };
     } else {
-      swipeStartX.current = e.touches[0].clientX;
+      swipeStartPos.current = { x: e.touches[0].clientX, y: e.touches[0].clientY };
     }
   };
 
@@ -614,14 +700,18 @@ function ProductDetailsInner({ initialProduct }: ProductDetailsProps) {
   };
 
   const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (!isZoomed && swipeStartX.current !== null && !isOutOfStock) {
+    if (!isZoomed && swipeStartPos.current !== null && !isOutOfStock) {
       const endX = e.changedTouches[0].clientX;
-      const delta = endX - swipeStartX.current;
-      if (Math.abs(delta) > 45 && thumbnails.length > 1) {
-        goToCard(delta < 0 ? 1 : -1);
+      const endY = e.changedTouches[0].clientY;
+      const deltaX = endX - swipeStartPos.current.x;
+      const deltaY = endY - swipeStartPos.current.y;
+
+      // Trigger photo switch only for clear horizontal swipes so vertical page scrolling stays unaffected
+      if (Math.abs(deltaX) > 45 && Math.abs(deltaX) > Math.abs(deltaY) * 1.2 && thumbnails.length > 1) {
+        goToCard(deltaX < 0 ? 1 : -1);
       }
     }
-    swipeStartX.current = null;
+    swipeStartPos.current = null;
     setIsDragging(false);
   };
 
@@ -710,7 +800,7 @@ function ProductDetailsInner({ initialProduct }: ProductDetailsProps) {
                     >
                       {isFront ? (
                         <div
-                          className={`relative w-full h-full select-none touch-none ${getCursorClass()}`}
+                          className={`relative w-full h-full select-none ${isZoomed ? 'touch-none' : 'touch-pan-y'} ${getCursorClass()}`}
                           onMouseDown={handleMouseDown}
                           onMouseMove={handleMouseMove}
                           onMouseUp={handleMouseUp}
@@ -1210,11 +1300,64 @@ function ProductDetailsInner({ initialProduct }: ProductDetailsProps) {
 
 
 
-        {/* Related products */}
+        {/* Related products — 10-item horizontal slider */}
         {relatedProducts.length > 0 && (
-          <section className="py-8 sm:py-16 border-t border-black/10">
-            <h3 className="attiz-display text-xl sm:text-2xl text-black/90 text-center uppercase mb-6 sm:mb-12 tracking-widest font-semibold">You May Also Like</h3>
-            <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-x-3 sm:gap-x-6 gap-y-8 sm:gap-y-16">
+          <section className="py-8 sm:py-14 border-t border-black/10">
+            <div className="flex items-center justify-between gap-4 mb-5 sm:mb-8">
+              <div>
+                <h3 className="attiz-display text-xl sm:text-2xl text-black/90 uppercase tracking-widest font-semibold">
+                  You May Also Like
+                </h3>
+                <p className="attiz-mono text-[10px] text-black/55 uppercase tracking-wider mt-0.5 sm:hidden">
+                  Swipe to explore more
+                </p>
+              </div>
+
+              <div className="hidden sm:flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => scrollRelatedSlider('left')}
+                  disabled={!canScrollRelatedLeft}
+                  aria-label="Scroll related products left"
+                  className={`w-9 h-9 border border-black/15 bg-white flex items-center justify-center transition-all cursor-pointer ${
+                    canScrollRelatedLeft
+                      ? 'text-black hover:bg-black hover:text-[#FFCB05] hover:border-black shadow-xs active:scale-95'
+                      : 'text-black/25 border-black/10 bg-black/[0.02] cursor-not-allowed'
+                  }`}
+                >
+                  <ChevronLeft className="w-4 h-4 stroke-[2]" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scrollRelatedSlider('right')}
+                  disabled={!canScrollRelatedRight}
+                  aria-label="Scroll related products right"
+                  className={`w-9 h-9 border border-black/15 bg-white flex items-center justify-center transition-all cursor-pointer ${
+                    canScrollRelatedRight
+                      ? 'text-black hover:bg-black hover:text-[#FFCB05] hover:border-black shadow-xs active:scale-95'
+                      : 'text-black/25 border-black/10 bg-black/[0.02] cursor-not-allowed'
+                  }`}
+                >
+                  <ChevronRight className="w-4 h-4 stroke-[2]" />
+                </button>
+              </div>
+            </div>
+
+            <div
+              ref={relatedScrollRef}
+              onScroll={updateRelatedScrollState}
+              onMouseDown={handleRelatedMouseDown}
+              onMouseMove={handleRelatedMouseMove}
+              onMouseUp={stopRelatedDrag}
+              onMouseLeave={stopRelatedDrag}
+              onClickCapture={handleRelatedClickCapture}
+              className={`flex gap-3 sm:gap-5 overflow-x-auto pb-3 pt-0.5 touch-auto overscroll-x-contain [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none] ${
+                isDraggingRelated
+                  ? 'cursor-grabbing snap-none select-none'
+                  : 'cursor-grab snap-x snap-proximity'
+              }`}
+              style={{ WebkitOverflowScrolling: 'touch' }}
+            >
               {relatedProducts.map((prod) => {
                 const isLiked = checkIsWishlisted(prod.id);
                 const images = getProductImages(prod);
@@ -1247,7 +1390,7 @@ function ProductDetailsInner({ initialProduct }: ProductDetailsProps) {
                 };
 
                 return (
-                  <div key={prod.id} className="group relative flex flex-col justify-between">
+                  <div key={prod.id} className="w-[165px] xs:w-[185px] sm:w-[235px] md:w-[255px] shrink-0 snap-start group relative flex flex-col justify-between">
                     <Link href={`/product/${prod.slug || prod.id}`} className="flex flex-col h-full relative">
 
                       {/* Media container */}
@@ -1260,7 +1403,7 @@ function ProductDetailsInner({ initialProduct }: ProductDetailsProps) {
                           alt={prod.title}
                           fill
                           className="object-cover object-center scale-100 group-hover:scale-105"
-                          sizes="(max-width: 640px) 50vw, (max-width: 1024px) 50vw, 25vw"
+                          sizes="(max-width: 640px) 185px, (max-width: 1024px) 235px, 255px"
                         />
 
                         {/* Floating Discount Badge */}
@@ -1467,6 +1610,7 @@ function ProductDetailsInner({ initialProduct }: ProductDetailsProps) {
 export default function ProductDetails({
   initialProduct,
   initialCategory,
+  initialRelatedProducts,
 }: ProductDetailsProps = {}) {
   return (
     <Suspense fallback={
@@ -1477,6 +1621,7 @@ export default function ProductDetails({
       <ProductDetailsInner
         initialProduct={initialProduct}
         initialCategory={initialCategory}
+        initialRelatedProducts={initialRelatedProducts}
       />
     </Suspense>
   );
