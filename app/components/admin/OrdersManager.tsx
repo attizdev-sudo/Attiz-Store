@@ -31,7 +31,6 @@ import {
 } from 'lucide-react';
 
 const ORDER_STATUSES = [
-  'Waiting for confirmation',
   'Confirmed',
   'Processing',
   'Packed',
@@ -266,7 +265,7 @@ export default function OrdersManager({
   const openEditModal = (order: Order) => {
     setEditingOrder(order);
     setEditForm({
-      status: order.status || 'Waiting for confirmation',
+      status: order.status || 'Confirmed',
       payment_status: order.payment_status || 'Pending',
       shipping_name: order.shipping_name || order.customer_name || '',
       shipping_phone: order.shipping_phone || order.customer_phone || '',
@@ -575,10 +574,13 @@ export default function OrdersManager({
                       )}
                       <select
                         disabled={isUpdating}
-                        value={order.status || 'Waiting for confirmation'}
+                        value={order.status || 'Confirmed'}
                         onChange={(e) => handleUpdateOrderStatus(order.id, e.target.value)}
                         className="text-[10px] font-extrabold tracking-wider border-2 border-black px-2 py-1 bg-[#FFCB05] text-black outline-none cursor-pointer uppercase"
                       >
+                        {order.status && !ORDER_STATUSES.includes(order.status) && (
+                          <option value={order.status}>{order.status}</option>
+                        )}
                         {ORDER_STATUSES.map((s) => (
                           <option key={s} value={s}>
                             {s}

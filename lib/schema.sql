@@ -22,7 +22,7 @@ CREATE TABLE public.orders (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
   user_id uuid,
   total_price numeric DEFAULT 0,
-  status text DEFAULT 'Waiting for confirmation'::text CHECK (status = ANY (ARRAY['Waiting for confirmation'::text, 'Confirmed'::text, 'Processing'::text, 'Packed'::text, 'Dispatched'::text, 'Shipped'::text, 'Out for Delivery'::text, 'Delivered'::text, 'Cancelled'::text, 'Returned'::text, 'Refunded'::text])),
+  status text DEFAULT 'Confirmed'::text CHECK (status = ANY (ARRAY['Confirmed'::text, 'Processing'::text, 'Packed'::text, 'Dispatched'::text, 'Shipped'::text, 'Out for Delivery'::text, 'Delivered'::text, 'Cancelled'::text, 'Returned'::text, 'Refunded'::text])),
   created_at timestamp with time zone DEFAULT now(),
   order_number text NOT NULL UNIQUE,
   payment_status text DEFAULT 'Pending'::text CHECK (payment_status = ANY (ARRAY['Pending'::text, 'Paid'::text, 'Failed'::text, 'Refunded'::text])),

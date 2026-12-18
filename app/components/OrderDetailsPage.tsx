@@ -92,9 +92,14 @@ export default function OrderDetailsPage({ orderId: propOrderId }: OrderDetailsP
   const [showAllActivities, setShowAllActivities] = useState(false);
   const [trackingFetched, setTrackingFetched] = useState(false);
 
-  const fetchedIdRef = useRef<string | null>(null);
+  const fetchedKeyRef = useRef<string | null>(null);
+  const orderRef = useRef<any>(null);
 
-  // Fast loader: loads database order immediately (~30ms) WITHOUT calling Shiprocket
+  useEffect(() => {
+    orderRef.current = order;
+  }, [order]);
+
+  // Fast loader: loads database order immediately (~30ms) WITHOUT calling courier tracking APIs
   const loadOrder = useCallback(async (targetId: string) => {
     if (!targetId) return;
 
@@ -111,13 +116,13 @@ export default function OrderDetailsPage({ orderId: propOrderId }: OrderDetailsP
       }
     } catch (err: any) {
       console.error('Order fetch error:', err);
-      if (!order) {
+      if (!orderRef.current) {
         setError(err.message || 'Order not found or access denied.');
       }
     } finally {
       setIsLoading(false);
     }
-  }, [order]);
+  }, []);
 
   // Fetches live Shiprocket tracking strictly on-demand when user clicks "Tracking Details"
   const fetchLiveTrackingDetails = useCallback(async () => {
@@ -151,7 +156,7 @@ export default function OrderDetailsPage({ orderId: propOrderId }: OrderDetailsP
     }
   }, [order?.id, resolvedOrderId, loadOrder]);
 
-  // Instant Hydration from Cache + Silent Fresh Data Fetch
+  // Instant Hydration from user-scoped Cache + Silent Fresh Data Fetch
   useEffect(() => {
     if (!sessionLoading && !user) {
       router.push(`/login?redirect=/orders/${encodeURIComponent(resolvedOrderId || '')}`);
@@ -164,20 +169,28 @@ export default function OrderDetailsPage({ orderId: propOrderId }: OrderDetailsP
       return;
     }
 
-    // Only run fetch once per orderId to avoid duplicate requests & unwanted re-renders
-    if (fetchedIdRef.current !== resolvedOrderId) {
-      fetchedIdRef.current = resolvedOrderId;
+    if (!user?.id) return;
 
-      // 1. Instant Cache Hydration: if order was cached from /orders page, display it immediately (0ms)
+    const fetchKey = `${user.id}:${resolvedOrderId}`;
+    if (fetchedKeyRef.current !== fetchKey) {
+      fetchedKeyRef.current = fetchKey;
+
+      let hydrated = false;
+
+      // 1. Instant Cache Hydration scoped to active user ID
       if (typeof window !== 'undefined') {
         try {
-          const cached = sessionStorage.getItem('attiz_user_orders');
+          sessionStorage.removeItem('attiz_user_orders');
+          const cached = sessionStorage.getItem(`attiz_user_orders_${user.id}`);
           if (cached) {
             const list = JSON.parse(cached);
-            const found = list.find((o: any) => o.id === resolvedOrderId || o.order_number === resolvedOrderId);
+            const found = Array.isArray(list)
+              ? list.find((o: any) => o.id === resolvedOrderId || o.order_number === resolvedOrderId)
+              : null;
             if (found) {
               setOrder(found);
               setIsLoading(false);
+              hydrated = true;
             }
           }
         } catch {
@@ -186,18 +199,22 @@ export default function OrderDetailsPage({ orderId: propOrderId }: OrderDetailsP
       }
 
       // Fallback to store context if available
-      if (!order && storeOrders && storeOrders.length > 0) {
-        const matched = storeOrders.find((o) => o.id === resolvedOrderId || o.order_number === resolvedOrderId);
+      if (!hydrated && storeOrders && storeOrders.length > 0) {
+        const matched = storeOrders.find(
+          (o) =>
+            (o.id === resolvedOrderId || o.order_number === resolvedOrderId) &&
+            (isAdmin || o.user_id === user.id)
+        );
         if (matched) {
           setOrder(matched);
           setIsLoading(false);
         }
       }
 
-      // 2. Fetch fresh order from database immediately (~30ms, no Shiprocket lag)
+      // 2. Fetch fresh order from database immediately
       loadOrder(resolvedOrderId);
     }
-  }, [resolvedOrderId, user, sessionLoading, router, storeOrders, loadOrder, order]);
+  }, [resolvedOrderId, user?.id, isAdmin, sessionLoading, router, storeOrders, loadOrder]);
 
   // Normalize items from order.items OR order.order_items
   const rawItems: CartItem[] = useMemo(() => {
@@ -349,26 +366,19 @@ export default function OrderDetailsPage({ orderId: propOrderId }: OrderDetailsP
               </Link>
             )}
           </div>
-
-          <span className="attiz-mono text-[10px] font-bold tracking-widest text-black/40 uppercase">
-            Order #{orderNo}
-          </span>
         </div>
 
         {/* Main Order Header Card */}
         <div className="bg-white border-2 border-black p-5 sm:p-6 shadow-[4px_4px_0_0_#111111]">
           <div className="flex flex-wrap items-start justify-between gap-4 border-b border-black/10 pb-4 mb-4">
             <div>
-              <div className="flex flex-wrap items-center gap-2 mb-2">
-                <span className="inline-block bg-black text-[#FFCB05] attiz-mono text-[9px] font-bold uppercase tracking-widest px-2.5 py-1">
-                  Order Tracking & Details
-                </span>
-                {isPartialCod && (
+              {isPartialCod && (
+                <div className="mb-2">
                   <span className="inline-block bg-[#E63B2E] text-white attiz-mono text-[9px] font-black uppercase tracking-widest px-2.5 py-1 shadow-[2px_2px_0_0_#111]">
-                    Partial COD (Advance Paid)
+                    Partial COD · 30% Advance Paid
                   </span>
-                )}
-              </div>
+                </div>
+              )}
               <h1 className="attiz-display text-2xl sm:text-3xl uppercase text-black">
                 Order #{orderNo}
               </h1>
@@ -380,7 +390,7 @@ export default function OrderDetailsPage({ orderId: propOrderId }: OrderDetailsP
                 )}
                 {order.payment_status && (
                   <p>
-                    Payment: <strong className={order.payment_status === 'Paid' ? 'text-green-700' : 'text-black'}>{order.payment_status}</strong>
+                    Payment: <strong className={order.payment_status === 'Paid' ? 'text-green-700' : 'text-black'}>{isPartialCod ? 'Partial Paid' : order.payment_status}</strong>
                   </p>
                 )}
               </div>
@@ -406,20 +416,15 @@ export default function OrderDetailsPage({ orderId: propOrderId }: OrderDetailsP
               <div className="flex items-center space-x-2.5">
                 <Banknote className="w-5 h-5 text-[#E63B2E] shrink-0" />
                 <div>
-                  <div className="text-[10px] font-bold text-black/70">Partial COD Order Notice</div>
+                  <div className="text-[10px] font-bold text-black/70">Balance Due at Doorstep</div>
                   <div className="text-xs font-black text-black">
-                    Amount Need to be Paid on Delivery:
+                    Pay Cash or UPI on Delivery:
                   </div>
                 </div>
               </div>
-              <div className="flex items-center space-x-2 sm:self-center">
-                <span className="text-base sm:text-lg font-black text-[#E63B2E] bg-white border-2 border-black px-3 py-0.5 shadow-[2px_2px_0_0_#111]">
-                  ₹{balanceAmount.toLocaleString('en-IN')}
-                </span>
-                <span className="text-[10px] font-bold text-black/60 lowercase sm:uppercase">
-                  (Cash / UPI upon delivery)
-                </span>
-              </div>
+              <span className="text-base sm:text-lg font-black text-[#E63B2E] bg-white border-2 border-black px-3 py-0.5 shadow-[2px_2px_0_0_#111] self-start sm:self-center">
+                ₹{balanceAmount.toLocaleString('en-IN')}
+              </span>
             </div>
           )}
 
@@ -428,15 +433,10 @@ export default function OrderDetailsPage({ orderId: propOrderId }: OrderDetailsP
             <div className="bg-[#FAF8F5] border border-black/15 p-3.5 mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs attiz-mono uppercase">
               <div className="flex items-center space-x-2">
                 <Truck className="w-4 h-4 text-[#E63B2E] shrink-0" />
-                <span className="font-bold text-black">Expected Delivery Date:</span>
-                {expectedInfo.isOfficialEdd && (
-                  <span className="bg-black text-[#FFCB05] text-[9px] font-bold px-1.5 py-0.5 tracking-wider">
-                    Courier EDD
-                  </span>
-                )}
+                <span className="font-bold text-black">Estimated Delivery:</span>
               </div>
               <span className="font-extrabold text-[#E63B2E]">
-                {expectedInfo.fullDateString} ({expectedInfo.formattedDate})
+                {expectedInfo.fullDateString}
               </span>
             </div>
           )}
@@ -445,101 +445,86 @@ export default function OrderDetailsPage({ orderId: propOrderId }: OrderDetailsP
           <div className="space-y-4 mb-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center space-x-2">
-                <span className="attiz-display text-sm uppercase text-black">Shipment Progress</span>
-                {isAdmin && order.courier_name ? (
+                <span className="attiz-display text-sm uppercase text-black">Order Progress</span>
+                {order.courier_name && (
                   <span className="attiz-mono text-[10px] text-black/60 uppercase">
                     · {order.courier_name}
-                  </span>
-                ) : (
-                  <span className="attiz-mono text-[10px] text-black/60 uppercase">
-                    · Express Delivery
                   </span>
                 )}
               </div>
 
-              {/* On-demand "Tracking Details" Button */}
-              <button
-                onClick={fetchLiveTrackingDetails}
-                disabled={isTrackingLoading}
-                className="inline-flex items-center space-x-2 py-1.5 px-3.5 border-2 border-black bg-[#FFCB05] text-black hover:bg-black hover:text-[#FFCB05] transition-colors attiz-mono text-xs font-bold uppercase tracking-wider cursor-pointer shadow-[2px_2px_0_0_#111]"
-              >
-                <RotateCw className={`w-3.5 h-3.5 ${isTrackingLoading ? 'animate-spin text-[#E63B2E]' : ''}`} />
-                <span>
-                  {isTrackingLoading
-                    ? 'Fetching Tracking...'
-                    : trackingFetched
-                      ? 'Refresh Tracking Details'
-                      : 'Tracking Details'}
-                </span>
-              </button>
+              {(order.awb_code || order.ekart_tracking_id || order.tracking_url) && (
+                <button
+                  onClick={fetchLiveTrackingDetails}
+                  disabled={isTrackingLoading}
+                  className="inline-flex items-center space-x-2 py-1.5 px-3.5 border-2 border-black bg-[#FFCB05] text-black hover:bg-black hover:text-[#FFCB05] transition-colors attiz-mono text-xs font-bold uppercase tracking-wider cursor-pointer shadow-[2px_2px_0_0_#111]"
+                >
+                  <RotateCw className={`w-3.5 h-3.5 ${isTrackingLoading ? 'animate-spin text-[#E63B2E]' : ''}`} />
+                  <span>
+                    {isTrackingLoading
+                      ? 'Refreshing...'
+                      : trackingFetched
+                        ? 'Refresh Tracking'
+                        : 'Track Shipment'}
+                  </span>
+                </button>
+              )}
             </div>
 
             {liveTracking?.current_status && !liveTracking?.is_manual && (
               <div className="flex items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 attiz-mono text-[10px] font-black bg-black text-[#FFCB05] px-2.5 py-1 border border-black uppercase tracking-wider">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#FFCB05] animate-ping" />
-                  <span>Live Courier Status: {liveTracking.current_status}</span>
+                  <span>Live Update: {liveTracking.current_status}</span>
                 </span>
               </div>
             )}
 
             {/* Stepper Card */}
             <div className="p-4 sm:p-5 bg-white border border-black/15 space-y-4 shadow-xs">
-              {/* Delivery Details & Tracking Links */}
-              {order.tracking_url || order.awb_code ? (
+              {/* Courier Info & Tracking Status */}
+              {order.tracking_url || order.awb_code || order.ekart_tracking_id ? (
                 <div className="p-3 bg-[#FAF8F5] border border-black/15 flex flex-col sm:flex-row sm:items-center justify-between gap-3 attiz-mono text-xs uppercase overflow-hidden">
                   <div className="flex items-center space-x-2.5 min-w-0">
                     <Truck className="w-4 h-4 text-[#E63B2E] shrink-0" />
                     <div className="min-w-0">
                       <span className="font-extrabold text-black block text-[11px] sm:text-xs">
-                        {isAdmin && order.courier_name ? `${order.courier_name} Delivery` : 'Attiz Express Delivery'}
+                        {order.courier_name ? `Shipped via ${order.courier_name}` : 'Shipment Dispatched'}
                       </span>
-                      {isAdmin && order.awb_code && (
-                        <span className="text-[10px] text-black/60 block lowercase">AWB: {order.awb_code}</span>
+                      {(order.awb_code || order.ekart_tracking_id) && (
+                        <span className="text-[10px] text-black/65 block">
+                          Tracking ID: {order.awb_code || order.ekart_tracking_id}
+                        </span>
                       )}
                     </div>
                   </div>
-                  <div className="flex items-center flex-wrap gap-2 shrink-0">
-                    {!trackingFetched && (
-                      <button
-                        onClick={fetchLiveTrackingDetails}
-                        disabled={isTrackingLoading}
-                        className="py-1.5 px-3 bg-black text-[#FFCB05] hover:bg-[#E63B2E] hover:text-white transition-colors font-bold text-[10px] sm:text-[11px] uppercase cursor-pointer"
-                      >
-                        {isTrackingLoading ? 'Fetching...' : 'Tracking Details'}
-                      </button>
-                    )}
-                    {isAdmin && (
-                      <a
-                        href={
-                          order.tracking_url ||
-                          (order.shipping_provider === 'ekart' || order.ekart_tracking_id || String(order.courier_name || '').toUpperCase().includes('EKART')
-                            ? `https://app.elite.ekartlogistics.in/track/${order.ekart_tracking_id || order.awb_code}`
-                            : `https://shiprocket.co/tracking/${order.awb_code}`)
-                        }
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="py-1.5 px-3 bg-[#E63B2E] text-white hover:bg-black transition-colors font-bold flex items-center gap-1.5 text-[10px] sm:text-[11px] shadow-sm cursor-pointer"
-                        title="Direct Courier Tracking (Admin Only)"
-                      >
-                        <span>Courier Link</span>
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </a>
-                    )}
-                  </div>
+                  {isAdmin && (
+                    <a
+                      href={
+                        order.tracking_url ||
+                        (order.shipping_provider === 'ekart' || order.ekart_tracking_id || String(order.courier_name || '').toUpperCase().includes('EKART')
+                          ? `https://app.elite.ekartlogistics.in/track/${order.ekart_tracking_id || order.awb_code}`
+                          : `https://shiprocket.co/tracking/${order.awb_code}`)
+                      }
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="py-1.5 px-3 bg-[#E63B2E] text-white hover:bg-black transition-colors font-bold inline-flex items-center gap-1.5 text-[10px] sm:text-[11px] shadow-sm cursor-pointer self-start sm:self-center shrink-0"
+                      title="Direct Courier Tracking (Admin Only)"
+                    >
+                      <span>Courier Link</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  )}
                 </div>
-              ) : (
-                <div className="p-2.5 bg-[#FAF8F5] border border-black/10 text-black/70 attiz-mono text-[11px] uppercase flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <span>Delivery Status: Dispatch In Progress</span>
-                  <button
-                    onClick={fetchLiveTrackingDetails}
-                    disabled={isTrackingLoading}
-                    className="text-black font-bold hover:text-[#E63B2E] uppercase underline cursor-pointer text-left sm:text-right"
-                  >
-                    {isTrackingLoading ? 'Fetching...' : 'Check Tracking Details'}
-                  </button>
+              ) : !isCancelled ? (
+                <div className="p-2.5 bg-[#FAF8F5] border border-black/10 text-black/75 attiz-mono text-[11px] uppercase">
+                  <span>
+                    {currentStep >= 2
+                      ? 'Your order is packed and awaiting courier pickup. Tracking ID will appear here once dispatched.'
+                      : 'Your order is confirmed and being prepared for dispatch. Tracking details will appear once shipped.'}
+                  </span>
                 </div>
-              )}
+              ) : null}
 
               {/* Cancelled Banner or Stepper */}
               {isCancelled ? (
@@ -793,50 +778,24 @@ export default function OrderDetailsPage({ orderId: propOrderId }: OrderDetailsP
                 </div>
 
                 <div className="border-t border-black/10 pt-2 flex justify-between text-black/60 text-[11px]">
-                  <span>Payment Mode</span>
+                  <span>Payment Method</span>
                   <span className="font-bold text-black">
-                    {isPartialCod ? 'Partial COD (30% Online + 70% on Delivery)' : (order.payment_method || 'Online Payment')}
-                  </span>
-                </div>
-
-                <div className="flex justify-between text-black/60 text-[11px]">
-                  <span>Payment Status</span>
-                  <span className={`font-bold ${order.payment_status === 'Paid' ? 'text-green-700' : 'text-black'}`}>
-                    {order.payment_status || 'Pending'}
+                    {isPartialCod ? 'Partial COD (30% Advance)' : (order.payment_method || 'Online Payment')}
                   </span>
                 </div>
 
                 {paidAmount > 0 && (
                   <div className="flex justify-between text-black/70 text-[11px]">
-                    <span>{isPartialCod ? 'Advance Paid Online (30%)' : 'Amount Paid'}</span>
-                    <span className="font-bold text-black">₹{paidAmount.toLocaleString('en-IN')}</span>
+                    <span>Paid Online</span>
+                    <span className="font-bold text-green-700">₹{paidAmount.toLocaleString('en-IN')}</span>
                   </div>
                 )}
 
-                {/* Amount need to be paid on delivery - ONLY ON PARTIAL COD ORDERS */}
-                {isPartialCod && (
-                  balanceAmount > 0 ? (
-                    <div className="mt-3 p-3 bg-[#FFCB05]/20 border-2 border-black">
-                      <div className="flex items-center justify-between">
-                        <div>
-                          <span className="text-[10px] font-bold text-black/70 block uppercase tracking-wider">
-                            Due on Delivery
-                          </span>
-                          <span className="text-xs font-black text-black uppercase">
-                            Amount Need to be Paid on Delivery
-                          </span>
-                        </div>
-                        <span className="text-base font-black text-[#E63B2E]">
-                          ₹{balanceAmount.toLocaleString('en-IN')}
-                        </span>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="mt-3 p-2.5 bg-green-50 border-2 border-green-700 text-green-900 text-[11px] font-bold flex items-center justify-between">
-                      <span>Amount Paid on Delivery</span>
-                      <span className="font-black">₹{Math.max(0, grandTotal - paidAmount).toLocaleString('en-IN')} (Settled)</span>
-                    </div>
-                  )
+                {isPartialCod && balanceAmount > 0 && (
+                  <div className="flex justify-between text-[11px] font-bold pt-1 border-t border-black/10">
+                    <span className="text-black">Pay on Delivery</span>
+                    <span className="text-[#E63B2E]">₹{balanceAmount.toLocaleString('en-IN')}</span>
+                  </div>
                 )}
               </div>
             </div>
