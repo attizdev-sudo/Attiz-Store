@@ -77,21 +77,19 @@ export const metadata: Metadata = {
     siteName: SITE_NAME,
     title: `${SITE_NAME} | ${SITE_TAGLINE}`,
     description: SITE_DEFAULT_DESCRIPTION,
-    images: [
-      {
-        url: '/ATTIZ.png',
-        width: 1200,
-        height: 630,
-        alt: `${SITE_NAME} — ${SITE_TAGLINE}`,
-      },
-    ],
   },
   twitter: {
     card: 'summary_large_image',
     title: `${SITE_NAME} | ${SITE_TAGLINE}`,
     description: SITE_DEFAULT_DESCRIPTION,
-    images: ['/ATTIZ.png'],
   },
+  ...(process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
+    ? {
+        verification: {
+          google: process.env.NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION,
+        },
+      }
+    : {}),
   robots: {
     index: true,
     follow: true,
@@ -119,8 +117,24 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         url: siteUrl,
         logo: `${siteUrl}/logo.png`,
         email: SITE_SUPPORT_EMAIL,
+        telephone: '+91-7845351604',
+        contactPoint: {
+          '@type': 'ContactPoint',
+          telephone: '+91-7845351604',
+          email: SITE_SUPPORT_EMAIL,
+          contactType: 'customer service',
+          areaServed: 'IN',
+          availableLanguage: ['en', 'ta', 'hi'],
+        },
+        sameAs: [
+          'https://www.facebook.com/share/1DNbmUgxkS/',
+          'https://www.instagram.com/p/DZInjhrzx2S/',
+          'https://x.com/Attizofficial',
+          'https://www.linkedin.com/company/attiz/',
+        ],
         address: {
           '@type': 'PostalAddress',
+          streetAddress: '30/1, Needhiammal nagar 1st Street, PN Rd, Muruganandhapuram',
           addressLocality: 'Tiruppur',
           addressRegion: 'Tamil Nadu',
           postalCode: '641602',

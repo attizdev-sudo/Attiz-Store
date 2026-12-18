@@ -86,6 +86,9 @@ export interface Product {
 export interface Category {
   id: string;
   name: string;
+  slug?: string | null;
+  image_url?: string | null;
+  is_active?: boolean;
   parent_id?: string | null;
   sort_order?: number;
   created_at?: string;

@@ -3,6 +3,9 @@
 import React from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
+import { useStore } from '@/context/StoreContext';
+import { triggerRouteProgress } from '@/app/components/RouteProgressBar';
+import { getCategoryHref } from '@/lib/collection-paths';
 
 const categories = [
   { name: 'SHOP ALL', src: '/Artboard 2.svg' },
@@ -14,16 +17,27 @@ const categories = [
 
 export default function CategoryNav() {
   const router = useRouter();
+  const { categories: storeCategories } = useStore();
 
   const handleCategoryClick = (catName: string) => {
     if (catName === 'SHOP ALL') {
-      router.push('/#catalog-grid');
-    } else if (catName === 'CREWS') {
-      router.push('/?secondary=T-Shirts#catalog-grid');
-    } else {
-      const formatted = catName.charAt(0) + catName.slice(1).toLowerCase();
-      router.push(`/?secondary=${formatted}#catalog-grid`);
+      triggerRouteProgress('/collections');
+      router.push('/collections');
+      return;
     }
+    const matched = (storeCategories || []).find(
+      (c) => c.name.toLowerCase() === catName.toLowerCase()
+    );
+    if (matched) {
+      const target = getCategoryHref(matched, storeCategories || []);
+      triggerRouteProgress(target);
+      router.push(target);
+      return;
+    }
+    const formatted = catName.charAt(0) + catName.slice(1).toLowerCase();
+    const fallbackTarget = `/?secondary=${encodeURIComponent(formatted)}#catalog-grid`;
+    triggerRouteProgress(fallbackTarget);
+    router.push(fallbackTarget);
     const gridEl = document.getElementById('catalog-grid');
     if (gridEl) gridEl.scrollIntoView({ behavior: 'smooth' });
   };

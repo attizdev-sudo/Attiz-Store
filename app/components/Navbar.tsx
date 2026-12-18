@@ -11,6 +11,8 @@ import { useStore } from '@/context/StoreContext';
 import { useWishlist } from '@/context/WishlistContext';
 import { SafeImage } from '@/app/components/SafeImage';
 import { triggerRouteProgress } from '@/app/components/RouteProgressBar';
+import { getCategoryHref } from '@/lib/collection-paths';
+import type { Category } from '@/lib/types';
 
 export default function Navbar() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -117,9 +119,11 @@ export default function Navbar() {
   const parentCategories = categories.filter(c => !c.parent_id);
   const showScroll = parentCategories.length > 6;
 
+  const getCollectionHref = (cat: Category) => getCategoryHref(cat, categories);
+
   const navItems = [
     { name: 'HOME', href: '/' },
-    { name: 'COLLECTIONS', href: '/#catalog-grid', hasDropdown: true },
+    { name: 'COLLECTIONS', href: '/collections', hasDropdown: true },
     { name: 'ABOUT US', href: '/about' },
     { name: 'CONTACT US', href: '/contact' },
   ];
@@ -133,6 +137,7 @@ export default function Navbar() {
     }
     setIsCollectionsHovered(false);
     setActiveTab(item.name);
+    triggerRouteProgress(item.href);
     router.push(item.href);
     setIsMobileMenuOpen(false);
   };
@@ -213,21 +218,23 @@ export default function Navbar() {
                         }>
                           {parentCategories.map((parent) => (
                             <div key={parent.id} className={`space-y-4 ${showScroll ? 'shrink-0 min-w-[180px]' : 'w-full'}`}>
-                              <button
-                                onClick={() => { setActiveTab('COLLECTIONS'); setIsCollectionsHovered(false); router.push(`/?category=${parent.id}`); }}
-                                className="attiz-display text-base tracking-wider text-black hover:text-[#E63B2E] uppercase border-b-2 border-black/15 pb-2 w-full text-left transition-colors cursor-pointer"
+                              <Link
+                                href={getCollectionHref(parent)}
+                                onClick={() => { setActiveTab('COLLECTIONS'); setIsCollectionsHovered(false); }}
+                                className="block attiz-display text-base tracking-wider text-black hover:text-[#E63B2E] uppercase border-b-2 border-black/15 pb-2 w-full text-left transition-colors cursor-pointer"
                               >
                                 {parent.name}
-                              </button>
+                              </Link>
                               <div className="space-y-2.5 flex flex-col items-start max-h-[220px] overflow-y-auto pr-1.5 scrollbar-thin scrollbar-thumb-[#E63B2E]/25 scrollbar-track-transparent">
                                 {categories.filter(c => c.parent_id === parent.id).map((secondary) => (
-                                  <button
+                                  <Link
                                     key={secondary.id}
-                                    onClick={() => { setActiveTab('COLLECTIONS'); setIsCollectionsHovered(false); router.push(`/?category=${secondary.id}`); }}
-                                    className="attiz-mono text-[11px] font-bold tracking-widest text-black/85 hover:text-black uppercase text-left w-full transition-colors cursor-pointer"
+                                    href={getCollectionHref(secondary)}
+                                    onClick={() => { setActiveTab('COLLECTIONS'); setIsCollectionsHovered(false); }}
+                                    className="block attiz-mono text-[11px] font-bold tracking-widest text-black/85 hover:text-black uppercase text-left w-full transition-colors cursor-pointer"
                                   >
                                     {secondary.name}
-                                  </button>
+                                  </Link>
                                 ))}
                               </div>
                             </div>
@@ -816,12 +823,8 @@ export default function Navbar() {
             <button
               onClick={() => {
                 setIsCollectionsOpen(false);
-                if (pathname === '/') {
-                  const catalogEl = document.getElementById('catalog-grid');
-                  if (catalogEl) catalogEl.scrollIntoView({ behavior: 'smooth' });
-                } else {
-                  router.push('/#catalog-grid');
-                }
+                triggerRouteProgress('/collections');
+                router.push('/collections');
               }}
               className="w-full py-3 px-4 bg-[#FFCB05] border-2 border-black text-black attiz-mono text-xs font-black uppercase tracking-widest shadow-[3px_3px_0_0_#111111] hover:bg-black hover:text-[#FFCB05] transition-all flex items-center justify-between cursor-pointer"
             >
@@ -846,8 +849,10 @@ export default function Navbar() {
                   <div
                     key={parent.id}
                     onClick={() => {
+                      const target = getCollectionHref(parent);
                       setIsCollectionsOpen(false);
-                      router.push(`/?category=${parent.id}#catalog-grid`);
+                      triggerRouteProgress(target);
+                      router.push(target);
                     }}
                     className="bg-white border-2 border-black p-3.5 shadow-[3px_3px_0_0_#111111] hover:shadow-[5px_5px_0_0_#E63B2E] hover:border-black transition-all cursor-pointer flex flex-col justify-between group relative overflow-hidden min-h-[110px]"
                   >
@@ -895,8 +900,10 @@ export default function Navbar() {
                       <button
                         key={sub.id}
                         onClick={() => {
+                          const target = getCollectionHref(sub);
                           setIsCollectionsOpen(false);
-                          router.push(`/?category=${sub.id}#catalog-grid`);
+                          triggerRouteProgress(target);
+                          router.push(target);
                         }}
                         className="py-1 px-2.5 bg-[#FAF8F5] border border-black/20 hover:border-black hover:bg-black hover:text-[#FFCB05] text-black attiz-mono text-[10px] font-bold uppercase tracking-wider transition-colors cursor-pointer"
                       >

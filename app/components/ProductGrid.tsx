@@ -9,11 +9,16 @@ import { useCart } from '@/context/CartContext';
 import { useStore } from '@/context/StoreContext';
 import { useWishlist } from '@/context/WishlistContext';
 import { SafeImage } from '@/app/components/SafeImage';
+import { triggerRouteProgress } from '@/app/components/RouteProgressBar';
+import { getCategoryHref } from '@/lib/collection-paths';
+import { slugify } from '@/lib/slug';
 import type { Category, Product } from '@/lib/types';
 
 interface ProductGridProps {
   initialProducts?: Product[];
   initialCategories?: Category[];
+  initialCollectionId?: string | null;
+  useCollectionRoutes?: boolean;
 }
 
 const getProductImages = (product: Product) => {
@@ -39,7 +44,12 @@ const getProductImages = (product: Product) => {
   return urls;
 };
 
-function ProductGridInner({ initialProducts, initialCategories }: ProductGridProps) {
+function ProductGridInner({
+  initialProducts,
+  initialCategories,
+  initialCollectionId = null,
+  useCollectionRoutes = false,
+}: ProductGridProps) {
   const { addToCart } = useCart();
   const { products: storeProducts, categories: storeCategories, dbLoading } = useStore();
   const allProducts = storeProducts.length > 0 ? storeProducts : (initialProducts || []);
@@ -54,7 +64,20 @@ function ProductGridInner({ initialProducts, initialCategories }: ProductGridPro
   const subcategoryParam = searchParams.get('subcategory');
   const categoryParam = searchParams.get('category');
 
-  const [selectedCategory, setSelectedCategory] = useState('All Collections');
+  const initialCategoryState = (() => {
+    if (!initialCollectionId) return 'All Collections';
+    const matched = allCategories.find((c) => c.id === initialCollectionId);
+    if (!matched) return 'All Collections';
+    let root = matched;
+    while (root.parent_id) {
+      const next = allCategories.find((c) => c.id === root.parent_id);
+      if (!next) break;
+      root = next;
+    }
+    return root.name;
+  })();
+
+  const [selectedCategory, setSelectedCategory] = useState(initialCategoryState);
   const [selectedSort, setSelectedSort] = useState('latest');
   const [inStockOnly, setInStockOnly] = useState<boolean>(false);
   const [currentPage, setCurrentPage] = useState(1);
@@ -76,16 +99,23 @@ function ProductGridInner({ initialProducts, initialCategories }: ProductGridPro
     ? allCategories.filter(c => c.parent_id === activeParentCategory.id)
     : [];
 
-  const activeSubCatId = categoryParam || secondaryParam || subcategoryParam;
+  const activeSubCatId = categoryParam || secondaryParam || subcategoryParam || (
+    initialCollectionId && activeParentCategory && initialCollectionId !== activeParentCategory.id
+      ? initialCollectionId
+      : null
+  );
   const activeSubcategory = subcategories.find(
     (sub) => sub.id === activeSubCatId || sub.name.toLowerCase() === (activeSubCatId || '').toLowerCase()
   );
 
+  const getCollectionPath = (cat: Category) => getCategoryHref(cat, allCategories);
+
   const handleSubcategoryTabClick = (subCatId: string | null) => {
     if (!subCatId) {
-      router.push(`/?parent=${selectedCategory}`);
+      router.push(activeParentCategory ? getCollectionPath(activeParentCategory) : '/collections');
     } else {
-      router.push(`/?parent=${selectedCategory}&category=${subCatId}`);
+      const subObj = allCategories.find((c) => c.id === subCatId);
+      router.push(subObj ? getCollectionPath(subObj) : '/collections');
     }
   };
 
@@ -124,8 +154,22 @@ function ProductGridInner({ initialProducts, initialCategories }: ProductGridPro
       }
     }
 
+    if (initialCollectionId) {
+      const currentCat = allCategories.find((c) => c.id === initialCollectionId);
+      if (currentCat) {
+        let parentCat = currentCat;
+        while (parentCat.parent_id) {
+          const nextParent = allCategories.find((c) => c.id === parentCat.parent_id);
+          if (!nextParent) break;
+          parentCat = nextParent;
+        }
+        setSelectedCategory(parentCat.name);
+        return;
+      }
+    }
+
     setSelectedCategory('All Collections');
-  }, [parentParam, categoryParam, secondaryParam, subcategoryParam, allCategories]);
+  }, [parentParam, categoryParam, secondaryParam, subcategoryParam, initialCollectionId, allCategories]);
 
   useEffect(() => {
     if (typeof window !== 'undefined' && window.location.hash === '#catalog-grid') {
@@ -138,7 +182,16 @@ function ProductGridInner({ initialProducts, initialCategories }: ProductGridPro
   }, [searchParams]);
 
   const handleCategoryTabClick = (cat: string) => {
-    router.push(cat === 'All Collections' ? '/?parent=All+Collections' : `/?parent=${cat}`);
+    if (cat === 'All Collections') {
+      router.push(useCollectionRoutes ? '/collections' : '/');
+      return;
+    }
+    const parentObj = allCategories.find((c) => !c.parent_id && c.name === cat);
+    if (parentObj) {
+      router.push(getCollectionPath(parentObj));
+    } else {
+      router.push(`/collections/${encodeURIComponent(slugify(cat))}`);
+    }
   };
 
   const getDescendantIds = (catId: string): string[] => {
@@ -157,7 +210,7 @@ function ProductGridInner({ initialProducts, initialCategories }: ProductGridPro
     return ids;
   };
 
-  const filterParam = categoryParam || secondaryParam || parentParam || subcategoryParam;
+  const filterParam = categoryParam || secondaryParam || parentParam || subcategoryParam || initialCollectionId;
   let activeFilterCatIds: string[] | null = null;
   let activeCategoryName = '';
 
@@ -300,12 +353,14 @@ function ProductGridInner({ initialProducts, initialCategories }: ProductGridPro
 
   const hasFilter = !!filterParam && filterParam !== 'All' && filterParam !== 'All Collections';
   const isAllCollectionsActive = parentParam === 'All Collections' || filterParam === 'All Collections';
-  const hasActiveFilter = (parentParam && parentParam !== 'All Collections') || secondaryParam || subcategoryParam || categoryParam || inStockOnly || !!qParam;
+  const hasActiveFilter = (parentParam && parentParam !== 'All Collections') || secondaryParam || subcategoryParam || categoryParam || Boolean(initialCollectionId) || inStockOnly || !!qParam;
 
   const handleResetFilters = () => {
     setInStockOnly(false);
     setSelectedSort('latest');
-    router.push('/?parent=All+Collections');
+    const target = useCollectionRoutes ? '/collections' : '/?parent=All+Collections';
+    triggerRouteProgress(target);
+    router.push(target);
   };
 
   let bannerTitle = isAllCollectionsActive ? 'All Collections' : 'Collections';
@@ -382,17 +437,27 @@ function ProductGridInner({ initialProducts, initialCategories }: ProductGridPro
             <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               {categories.map((cat) => {
                 const isActive = selectedCategory === cat;
+                const parentObj = allCategories.find((c) => !c.parent_id && c.name === cat);
+                const catHref =
+                  cat === 'All Collections'
+                    ? useCollectionRoutes
+                      ? '/collections'
+                      : '/'
+                    : parentObj
+                      ? getCollectionPath(parentObj)
+                      : `/collections/${encodeURIComponent(slugify(cat))}`;
+
                 return (
-                  <button
+                  <Link
                     key={cat}
-                    onClick={() => handleCategoryTabClick(cat)}
+                    href={catHref}
                     className={`px-3.5 py-2 sm:px-4 sm:py-2.5 attiz-mono text-[10px] sm:text-[11px] font-bold tracking-wider uppercase transition-all duration-300 border rounded-none cursor-pointer ${isActive
                       ? 'bg-black text-white border-black shadow-lg shadow-black/10'
                       : 'bg-transparent text-black/85 border-black/10 hover:border-black hover:text-black'
                       }`}
                   >
                     {cat}
-                  </button>
+                  </Link>
                 );
               })}
             </div>
@@ -400,28 +465,28 @@ function ProductGridInner({ initialProducts, initialCategories }: ProductGridPro
             {subcategories.length > 0 && (
               <div className="flex flex-wrap items-center gap-2 border-t border-black/5 pt-4 animate-fadeIn">
                 <span className="attiz-mono text-[9px] font-bold tracking-[0.2em] text-black/85 uppercase mr-2">Subcategories:</span>
-                <button
-                  onClick={() => handleSubcategoryTabClick(null)}
+                <Link
+                  href={activeParentCategory ? getCollectionPath(activeParentCategory) : '/collections'}
                   className={`px-3 py-1.5 attiz-mono text-[10px] font-bold tracking-wider uppercase transition-all duration-200 border rounded-none cursor-pointer ${!activeSubcategory
                     ? 'bg-black text-[#FFCB05] border-black shadow-[2px_2px_0_0_#111111] translate-x-[-1px] translate-y-[-1px]'
                     : 'bg-white text-black/80 border-black/15 hover:border-black hover:text-black'
                     }`}
                 >
                   All {selectedCategory}
-                </button>
+                </Link>
                 {subcategories.map((sub) => {
                   const isActive = activeSubcategory?.id === sub.id;
                   return (
-                    <button
+                    <Link
                       key={sub.id}
-                      onClick={() => handleSubcategoryTabClick(sub.id)}
+                      href={getCollectionPath(sub)}
                       className={`px-3 py-1.5 attiz-mono text-[10px] font-bold tracking-wider uppercase transition-all duration-200 border rounded-none cursor-pointer ${isActive
                         ? 'bg-black text-[#FFCB05] border-black shadow-[2px_2px_0_0_#111111] translate-x-[-1px] translate-y-[-1px]'
                         : 'bg-white text-black/85 border-black/10 hover:border-black hover:text-black'
                         }`}
                     >
                       {sub.name}
-                    </button>
+                    </Link>
                   );
                 })}
               </div>
@@ -434,9 +499,9 @@ function ProductGridInner({ initialProducts, initialCategories }: ProductGridPro
           <div className="mb-8 p-4 bg-black/[0.03] border border-black/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center flex-wrap gap-2 attiz-mono text-[11px] font-medium tracking-wide text-black/85">
               <span className="text-black/90">Active Scope:</span>
-              <span className="text-black font-bold">{parentParam || 'All Collections'}</span>
+              <span className="text-black font-bold">{parentParam || (initialCollectionId ? selectedCategory : 'All Collections')}</span>
               {secondaryParam && <><span className="text-black/90">→</span><span className="text-black font-bold">{secondaryParam}</span></>}
-              {subcategoryParam && <><span className="text-black/90">→</span><span className="text-black font-bold">{subcategoryParam}</span></>}
+              {(subcategoryParam || (initialCollectionId && activeSubcategory)) && <><span className="text-black/90">→</span><span className="text-black font-bold">{subcategoryParam || activeSubcategory?.name}</span></>}
               {qParam && <><span className="text-black/90">•</span><span className="text-black font-bold">&ldquo;{qParam}&rdquo;</span></>}
               {inStockOnly && <><span className="text-black/90">•</span><span className="text-emerald-700 font-bold">In Stock</span></>}
               <span className="ml-1 px-2 py-0.5 bg-black/10 text-[10px] text-black font-bold">{sortedProducts.length} items</span>
@@ -734,10 +799,20 @@ function ProductGridInner({ initialProducts, initialCategories }: ProductGridPro
   );
 }
 
-export default function ProductGrid({ initialProducts, initialCategories }: ProductGridProps) {
+export default function ProductGrid({
+  initialProducts,
+  initialCategories,
+  initialCollectionId,
+  useCollectionRoutes,
+}: ProductGridProps) {
   return (
     <Suspense fallback={null}>
-      <ProductGridInner initialProducts={initialProducts} initialCategories={initialCategories} />
+      <ProductGridInner
+        initialProducts={initialProducts}
+        initialCategories={initialCategories}
+        initialCollectionId={initialCollectionId}
+        useCollectionRoutes={useCollectionRoutes}
+      />
     </Suspense>
   );
 }
