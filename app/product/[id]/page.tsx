@@ -2,13 +2,24 @@ import { cache } from 'react';
 import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 import { supabase } from '@/lib/db';
-import { enrichProducts } from '@/lib/catalog';
+import { enrichProducts, getCoreCatalogSnapshot } from '@/lib/catalog';
 import { getCategoryChain, getCategoryHref, getCategorySegment } from '@/lib/collection-paths';
 import { getSiteUrl, SITE_NAME } from '@/lib/site';
 import type { Category, Product } from '@/lib/types';
 import ProductDetails from '@/app/components/ProductDetails';
 
-export const revalidate = 60;
+export const revalidate = 3600;
+
+export async function generateStaticParams() {
+  try {
+    const { products } = await getCoreCatalogSnapshot();
+    return products
+      .filter((p) => p.is_active !== false)
+      .map((p) => ({ id: p.slug || p.id }));
+  } catch {
+    return [];
+  }
+}
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -22,8 +33,6 @@ interface ProductSeoPayload {
 }
 
 const fetchProductForSeo = cache(async (idOrSlug: string): Promise<ProductSeoPayload | null> => {
-  if (!supabase) return null;
-
   let decoded = idOrSlug;
   try {
     decoded = decodeURIComponent(idOrSlug);
@@ -31,42 +40,60 @@ const fetchProductForSeo = cache(async (idOrSlug: string): Promise<ProductSeoPay
     decoded = idOrSlug;
   }
 
-  const query = supabase
-    .from('products')
-    .select(`
-      *,
-      product_categories (
-        category_id
-      ),
-      product_variants (
+  const core = await getCoreCatalogSnapshot();
+  const isUuid = UUID_REGEX.test(decoded);
+  const cachedMatch = core.products.find((p) =>
+    isUuid ? p.id === decoded : p.slug === decoded
+  );
+
+  let rawProduct: any = cachedMatch || null;
+  let enriched: Product | null = cachedMatch || null;
+
+  if (!rawProduct) {
+    if (!supabase) return null;
+
+    const query = supabase
+      .from('products')
+      .select(`
         *,
-        product_variant_images (
-          *
+        product_categories (
+          category_id
+        ),
+        product_variants (
+          *,
+          product_variant_images (
+            *
+          )
         )
-      )
-    `);
+      `);
 
-  const { data } = await (UUID_REGEX.test(decoded)
-    ? query.eq('id', decoded)
-    : query.eq('slug', decoded)
-  ).single();
+    const { data } = await (isUuid
+      ? query.eq('id', decoded)
+      : query.eq('slug', decoded)
+    ).single();
 
-  if (!data) return null;
+    if (!data) return null;
+    rawProduct = data;
+    enriched = enrichProducts([data])[0];
+  }
 
-  const enriched = enrichProducts([data])[0];
   const primaryCatId =
-    data.category_id ||
-    data.product_categories?.[0]?.category_id ||
+    rawProduct.category_id ||
+    rawProduct.category_ids?.[0] ||
+    rawProduct.product_categories?.[0]?.category_id ||
     null;
 
   let category: { id: string; name: string; slug: string } | null = null;
   let categoryChain: Array<{ id: string; name: string; href: string }> = [];
   if (primaryCatId) {
-    const { data: allCats } = await supabase
-      .from('categories')
-      .select('id, name, slug, parent_id');
+    let catList = core.categories;
+    if (catList.length === 0 && supabase) {
+      const { data: allCats } = await supabase
+        .from('categories')
+        .select('id, name, slug, parent_id');
+      catList = (allCats || []) as Category[];
+    }
 
-    const catList = (allCats || []) as Category[];
     const matched = catList.find((c) => c.id === primaryCatId);
     if (matched) {
       category = {
@@ -82,7 +109,7 @@ const fetchProductForSeo = cache(async (idOrSlug: string): Promise<ProductSeoPay
     }
   }
 
-  return { raw: data, enriched, category, categoryChain };
+  return { raw: rawProduct, enriched: enriched!, category, categoryChain };
 });
 
 function getSortedProductImages(product: any): { url: string; alt: string }[] {

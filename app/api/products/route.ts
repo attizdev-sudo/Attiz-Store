@@ -4,6 +4,7 @@ import { supabase } from '@/lib/db';
 import { getSessionCookieFromHeaders, verifySession } from '@/lib/session';
 import { normalizeSeoText } from '@/lib/slug';
 import { resolveUniqueProductSlug } from '@/lib/slug-server';
+import { revalidateStorefrontCatalog } from '@/lib/cache-revalidation';
 
 /** GET /api/products — list all products */
 export async function GET() {
@@ -141,6 +142,7 @@ export async function POST(request: Request) {
       }
     }
 
+    revalidateStorefrontCatalog({ includeProducts: true });
     return NextResponse.json({ ...prodData, category_ids: category_ids || [] }, { status: 201 });
   } catch (err: any) {
     console.error('POST /api/products internal error:', err);

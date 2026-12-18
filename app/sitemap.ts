@@ -1,8 +1,6 @@
 import type { MetadataRoute } from 'next';
-import { supabase } from '@/lib/db';
-import { getCategoryHref } from '@/lib/collections';
+import { getActiveCollectionsCatalog, getCategoryHref } from '@/lib/collections';
 import { getSiteUrl } from '@/lib/site';
-import type { Category } from '@/lib/types';
 
 export const revalidate = 3600; // Re-generate sitemap at most once per hour
 
@@ -21,25 +19,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${siteUrl}/terms`, lastModified: now, changeFrequency: 'yearly', priority: 0.3 },
   ];
 
-  if (!supabase) {
-    return staticRoutes;
-  }
-
   try {
-    const [{ data: products }, { data: categories }] = await Promise.all([
-      supabase
-        .from('products')
-        .select('id, slug, is_active, updated_at, created_at')
-        .order('created_at', { ascending: false }),
-      supabase
-        .from('categories')
-        .select('id, name, slug, parent_id, is_active, created_at')
-        .order('sort_order', { ascending: true }),
-    ]);
-
-    const activeCategories = ((categories as Category[]) || []).filter(
-      (c: any) => c.is_active !== false
-    );
+    const { categories: activeCategories, products } = await getActiveCollectionsCatalog();
 
     const categoryRoutes: MetadataRoute.Sitemap = activeCategories.map((c) => ({
       url: `${siteUrl}${getCategoryHref(c, activeCategories)}`,
@@ -48,14 +29,16 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.85,
     }));
 
-    const productRoutes: MetadataRoute.Sitemap = (products || [])
-      .filter((p: any) => p.is_active !== false)
-      .map((p: any) => ({
-        url: `${siteUrl}/product/${encodeURIComponent(p.slug || p.id)}`,
-        lastModified: p.updated_at ? new Date(p.updated_at) : p.created_at ? new Date(p.created_at) : now,
-        changeFrequency: 'weekly' as const,
-        priority: 0.8,
-      }));
+    const productRoutes: MetadataRoute.Sitemap = products.map((p) => ({
+      url: `${siteUrl}/product/${encodeURIComponent(p.slug || p.id)}`,
+      lastModified: (p as any).updated_at
+        ? new Date((p as any).updated_at)
+        : p.created_at
+          ? new Date(p.created_at)
+          : now,
+      changeFrequency: 'weekly' as const,
+      priority: 0.8,
+    }));
 
     return [...staticRoutes, ...categoryRoutes, ...productRoutes];
   } catch (err) {

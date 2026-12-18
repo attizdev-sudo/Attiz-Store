@@ -4,7 +4,7 @@ import ProductGrid from '@/app/components/ProductGrid';
 import { getCategoryHref, getCollectionByPath } from '@/lib/collections';
 import { getSiteUrl, SITE_NAME } from '@/lib/site';
 
-export const revalidate = 60;
+export const revalidate = 3600;
 
 type Props = { params: Promise<{ slugs: string[] }> };
 

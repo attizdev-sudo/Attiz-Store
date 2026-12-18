@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
 import ProductGrid from '@/app/components/ProductGrid';
-import { getAllCollections } from '@/lib/collections';
+import { getActiveCollectionsCatalog } from '@/lib/collections';
 import { getSiteUrl, SITE_NAME } from '@/lib/site';
 
-export const revalidate = 60;
+export const revalidate = 3600;
 
 export const metadata: Metadata = {
   title: 'All Collections',
@@ -20,7 +20,7 @@ export const metadata: Metadata = {
 };
 
 export default async function CollectionsPage() {
-  const { categories, products } = await getAllCollections();
+  const { categories, products } = await getActiveCollectionsCatalog();
   const siteUrl = getSiteUrl();
 
   const breadcrumbJsonLd = {

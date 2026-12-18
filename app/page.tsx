@@ -4,7 +4,7 @@ import HomeClient from '@/app/components/HomeClient';
 import { getPublicCatalogSnapshot } from '@/lib/catalog';
 import { getSiteUrl, SITE_DEFAULT_DESCRIPTION, SITE_NAME, SITE_TAGLINE } from '@/lib/site';
 
-export const revalidate = 60;
+export const revalidate = 3600;
 
 export const metadata: Metadata = {
   title: {
