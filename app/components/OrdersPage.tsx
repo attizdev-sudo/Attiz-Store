@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -15,6 +15,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useStore } from '@/context/StoreContext';
 import { handlePrintInvoice } from '@/lib/invoice';
 import { getExpectedDeliveryInfo } from '@/lib/orders';
+import { triggerRouteProgress } from '@/app/components/RouteProgressBar';
 import AttizLoader from '@/app/components/AttizLoader';
 import type { CartItem } from '@/lib/types';
 
@@ -31,53 +32,70 @@ export default function OrdersPage() {
   const handleOpenOrder = (orderId: string) => {
     if (navigatingId) return;
     setNavigatingId(orderId);
-    router.push(`/orders/${orderId}`);
+    const targetUrl = `/orders/${orderId}`;
+    triggerRouteProgress(targetUrl);
+    router.push(targetUrl);
   };
 
-  // Instant Cached Orders State
-  const [localOrders, setLocalOrders] = useState<any[]>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const cached = sessionStorage.getItem('attiz_user_orders');
-        return cached ? JSON.parse(cached) : [];
-      } catch {
-        return [];
-      }
-    }
-    return [];
-  });
-  const [isFetchingOrders, setIsFetchingOrders] = useState(localOrders.length === 0);
+  // User-scoped instant cached orders state
+  const [localOrders, setLocalOrders] = useState<any[]>([]);
+  const [isFetchingOrders, setIsFetchingOrders] = useState(true);
+  const fetchedUserIdRef = useRef<string | null>(null);
 
-  // Fetch orders directly and sync cache
+  // Fetch user's orders once per authenticated user and sync user-scoped session cache
   useEffect(() => {
     if (!sessionLoading && !user) {
       router.push('/login?redirect=/orders');
       return;
     }
 
-    if (user) {
-      const initialOrders = user.role === 'admin' ? allOrders : allOrders.filter((o) => o.user_id === user.id);
-      if (initialOrders.length > 0 && localOrders.length === 0) {
-        setLocalOrders(initialOrders);
+    if (!user?.id) return;
+    if (fetchedUserIdRef.current === user.id) return;
+    fetchedUserIdRef.current = user.id;
+
+    const cacheKey = `attiz_user_orders_${user.id}`;
+    let hasCachedOrders = false;
+
+    if (typeof window !== 'undefined') {
+      try {
+        sessionStorage.removeItem('attiz_user_orders');
+        const cached = sessionStorage.getItem(cacheKey);
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setLocalOrders(parsed);
+            setIsFetchingOrders(false);
+            hasCachedOrders = true;
+          }
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+
+    if (!hasCachedOrders && allOrders.length > 0) {
+      const storeUserOrders = allOrders.filter((o) => o.user_id === user.id);
+      if (storeUserOrders.length > 0) {
+        setLocalOrders(storeUserOrders);
         setIsFetchingOrders(false);
       }
-
-      fetch('/api/orders', { credentials: 'include' })
-        .then((res) => res.json())
-        .then((data) => {
-          if (Array.isArray(data)) {
-            setLocalOrders(data);
-            try {
-              sessionStorage.setItem('attiz_user_orders', JSON.stringify(data));
-            } catch {
-              /* ignore */
-            }
-          }
-        })
-        .catch((err) => console.error('Error fetching user orders:', err))
-        .finally(() => setIsFetchingOrders(false));
     }
-  }, [user, sessionLoading, allOrders, router, localOrders.length]);
+
+    fetch('/api/orders?scope=mine', { credentials: 'include' })
+      .then((res) => res.json())
+      .then((data) => {
+        if (Array.isArray(data)) {
+          setLocalOrders(data);
+          try {
+            sessionStorage.setItem(cacheKey, JSON.stringify(data));
+          } catch {
+            /* ignore */
+          }
+        }
+      })
+      .catch((err) => console.error('Error fetching user orders:', err))
+      .finally(() => setIsFetchingOrders(false));
+  }, [user, sessionLoading, allOrders, router]);
 
   const userOrders = localOrders;
 

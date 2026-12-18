@@ -37,13 +37,12 @@ export async function GET(_: Request, { params }: { params: Params }) {
     }
 
     const { id } = await params;
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 
     // Fetch order row (using * so it works seamlessly before/after schema additions)
-    const { data: order, error } = await supabase
-      .from('orders')
-      .select('*')
-      .eq('id', id)
-      .single();
+    let orderQuery = supabase.from('orders').select('*');
+    orderQuery = isUuid ? orderQuery.eq('id', id) : orderQuery.eq('order_number', id);
+    const { data: order, error } = await orderQuery.maybeSingle();
 
     if (error || !order) {
       return NextResponse.json({ error: 'Order not found.' }, { status: 404 });
@@ -112,7 +111,7 @@ export async function GET(_: Request, { params }: { params: Params }) {
         }
 
         if (hasChanges) {
-          await persistOrderShippingUpdate(supabase, id, updates);
+          await persistOrderShippingUpdate(supabase, order.id, updates);
         }
       }
 
@@ -159,7 +158,7 @@ export async function GET(_: Request, { params }: { params: Params }) {
       orderId: order.shiprocket_order_id || undefined,
       shipmentId: order.shiprocket_shipment_id || undefined,
       awbCode: order.awb_code || undefined,
-      orderNumber: id,
+      orderNumber: order.order_number || order.id,
     });
 
     if (trackingRes.success && trackingRes.internal_status) {
@@ -198,11 +197,11 @@ export async function GET(_: Request, { params }: { params: Params }) {
         const { error: updateErr } = await supabase
           .from('orders')
           .update(updates)
-          .eq('id', id);
+          .eq('id', order.id);
 
         if (updateErr && updates.edd && updateErr.message?.includes('edd')) {
           const { edd: _omitted, ...safeUpdates } = updates;
-          await supabase.from('orders').update(safeUpdates).eq('id', id);
+          await supabase.from('orders').update(safeUpdates).eq('id', order.id);
         }
       }
     }

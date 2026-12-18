@@ -239,7 +239,7 @@ export async function POST(request: Request) {
     discount: finalDiscount,
     tax: finalTax,
     total_price: totalPrice,
-    status: 'Waiting for confirmation',
+    status: 'Confirmed',
     payment_status: isPartialCod ? 'Pending' : 'Paid',
     shipping_name: recipientName,
     shipping_phone: shippingPhone,

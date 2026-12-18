@@ -176,10 +176,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
       };
 
-      const shouldFetchOrders = typeof window !== 'undefined' && (
-        window.location.pathname.startsWith('/admin') ||
-        window.location.pathname.startsWith('/orders')
-      );
+      const shouldFetchOrders = typeof window !== 'undefined' && window.location.pathname.startsWith('/admin');
 
       await Promise.all([
         fetchBanners(),
@@ -213,8 +210,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const path = typeof window !== 'undefined' ? window.location.pathname : '';
-    const isAdminOrOrders = path.startsWith('/admin') || path.startsWith('/orders');
-    if (isAdminOrOrders || !hasHydratedFullCatalogRef.current) {
+    const isAdminPath = path.startsWith('/admin');
+    if (isAdminPath || !hasHydratedFullCatalogRef.current) {
       refreshData();
     }
   }, []);
