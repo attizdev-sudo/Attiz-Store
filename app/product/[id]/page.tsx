@@ -4,6 +4,7 @@ import { notFound, permanentRedirect } from 'next/navigation';
 import { supabase } from '@/lib/db';
 import { enrichProducts, getCoreCatalogSnapshot } from '@/lib/catalog';
 import { getCategoryChain, getCategoryHref, getCategorySegment } from '@/lib/collection-paths';
+import { getRelatedProducts } from '@/lib/related-products';
 import { getSiteUrl, SITE_NAME } from '@/lib/site';
 import type { Category, Product } from '@/lib/types';
 import ProductDetails from '@/app/components/ProductDetails';
@@ -30,6 +31,7 @@ interface ProductSeoPayload {
   enriched: Product;
   category: { id: string; name: string; slug: string } | null;
   categoryChain: Array<{ id: string; name: string; href: string }>;
+  relatedProducts: Product[];
 }
 
 const fetchProductForSeo = cache(async (idOrSlug: string): Promise<ProductSeoPayload | null> => {
@@ -109,7 +111,9 @@ const fetchProductForSeo = cache(async (idOrSlug: string): Promise<ProductSeoPay
     }
   }
 
-  return { raw: rawProduct, enriched: enriched!, category, categoryChain };
+  const relatedProducts = getRelatedProducts(enriched, core.products, 10);
+
+  return { raw: rawProduct, enriched: enriched!, category, categoryChain, relatedProducts };
 });
 
 function getSortedProductImages(product: any): { url: string; alt: string }[] {
@@ -342,6 +346,7 @@ export default async function ProductRoute({ params }: Props) {
       <ProductDetails
         initialProduct={payload.enriched}
         initialCategory={payload.category}
+        initialRelatedProducts={payload.relatedProducts}
       />
     </>
   );
