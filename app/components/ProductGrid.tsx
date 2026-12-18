@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, Suspense } from 'react';
+import React, { useState, useEffect, useMemo, Suspense } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
@@ -51,10 +51,16 @@ function ProductGridInner({
   useCollectionRoutes = false,
 }: ProductGridProps) {
   const { addToCart } = useCart();
-  const { products: storeProducts, categories: storeCategories, dbLoading } = useStore();
+  const { products: storeProducts, categories: storeCategories, dbLoading, hydrateCoreCatalog } = useStore();
   const allProducts = storeProducts.length > 0 ? storeProducts : (initialProducts || []);
   const allCategories = storeCategories.length > 0 ? storeCategories : (initialCategories || []);
   const isLoading = dbLoading && allProducts.length === 0;
+
+  useEffect(() => {
+    if (useCollectionRoutes && (initialProducts?.length || initialCategories?.length)) {
+      hydrateCoreCatalog(initialProducts || [], initialCategories || [], !initialCollectionId);
+    }
+  }, [useCollectionRoutes, initialProducts, initialCategories, initialCollectionId, hydrateCoreCatalog]);
   const { isWishlisted, toggleWishlist, togglingIds } = useWishlist();
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -194,147 +200,159 @@ function ProductGridInner({
     }
   };
 
-  const getDescendantIds = (catId: string): string[] => {
-    const ids = [catId];
-    const queue = [catId];
-    while (queue.length > 0) {
-      const currId = queue.shift();
-      const children = allCategories.filter(c => c.parent_id === currId);
-      for (const child of children) {
-        if (!ids.includes(child.id)) {
-          ids.push(child.id);
-          queue.push(child.id);
+  const filterParam = categoryParam || secondaryParam || parentParam || subcategoryParam || initialCollectionId;
+  const { activeFilterCatIds, activeCategoryName } = useMemo(() => {
+    const getDescendantIdsLocal = (catId: string): string[] => {
+      const ids = [catId];
+      const queue = [catId];
+      while (queue.length > 0) {
+        const currId = queue.shift();
+        const children = allCategories.filter((c) => c.parent_id === currId);
+        for (const child of children) {
+          if (!ids.includes(child.id)) {
+            ids.push(child.id);
+            queue.push(child.id);
+          }
         }
       }
-    }
-    return ids;
-  };
+      return ids;
+    };
 
-  const filterParam = categoryParam || secondaryParam || parentParam || subcategoryParam || initialCollectionId;
-  let activeFilterCatIds: string[] | null = null;
-  let activeCategoryName = '';
-
-  if (filterParam && filterParam !== 'All' && filterParam !== 'All Collections') {
-    const matchingCat = allCategories.find(
-      (c) => c.id === filterParam || c.name.toLowerCase() === filterParam.toLowerCase()
-    );
-    if (matchingCat) {
-      activeFilterCatIds = getDescendantIds(matchingCat.id);
-      activeCategoryName = matchingCat.name;
+    if (filterParam && filterParam !== 'All' && filterParam !== 'All Collections') {
+      const matchingCat = allCategories.find(
+        (c) => c.id === filterParam || c.name.toLowerCase() === filterParam.toLowerCase()
+      );
+      if (matchingCat) {
+        return {
+          activeFilterCatIds: getDescendantIdsLocal(matchingCat.id),
+          activeCategoryName: matchingCat.name,
+        };
+      }
     }
-  }
+
+    return {
+      activeFilterCatIds: null as string[] | null,
+      activeCategoryName: '',
+    };
+  }, [filterParam, allCategories]);
 
   const qParam = searchParams.get('q');
 
-  const filteredProducts = allProducts.filter((product) => {
-    if (activeFilterCatIds) {
-      const pCats = product.category_ids || (product.category_id ? [product.category_id] : []);
-      const matches = pCats.some((id) => activeFilterCatIds.includes(id));
-      if (!matches) return false;
-    }
-    if (qParam) {
-      const query = qParam.toLowerCase().trim();
-      const titleMatch = product.title.toLowerCase().includes(query);
-      const catMatch = product.category?.name?.toLowerCase().includes(query);
-      const descMatch = product.description?.toLowerCase().includes(query);
-      if (!titleMatch && !catMatch && !descMatch) return false;
-    }
-    if (inStockOnly) {
-      const totalStock = product.product_variants?.length
-        ? product.product_variants.reduce((sum, v) => sum + Number(v.stock ?? 0), 0)
-        : Number(product.stock ?? 0);
-      if (totalStock <= 0) return false;
-    }
-    return true;
-  });
-
-  // Group and split products by color variants if split_variants is checked
-  const baseProductsSorted = [...filteredProducts].sort((a, b) =>
-    new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
-  );
-
   type ExtendedProduct = Product & { selectedColorVariant?: string; colorSpecificImage?: string; colorSpecificAltImage?: string };
-  const groupedSplitProducts: ExtendedProduct[][] = [];
 
-  baseProductsSorted.forEach((product) => {
-    const productItems: ExtendedProduct[] = [];
-    if (product.split_variants && product.product_variants && product.product_variants.length > 0) {
-      const colors = Array.from(new Set(product.product_variants.map((v) => v.color))).filter(Boolean);
-      if (colors.length > 0) {
-        colors.forEach((color) => {
-          const colorVariants = product.product_variants!.filter((v) => v.color === color);
-          const firstColorVariant = colorVariants[0];
+  const splitProducts = useMemo<ExtendedProduct[]>(() => {
+    const filtered = allProducts.filter((product) => {
+      if (activeFilterCatIds) {
+        const pCats = product.category_ids || (product.category_id ? [product.category_id] : []);
+        const matches = pCats.some((id) => activeFilterCatIds.includes(id));
+        if (!matches) return false;
+      }
+      if (qParam) {
+        const query = qParam.toLowerCase().trim();
+        const titleMatch = product.title.toLowerCase().includes(query);
+        const catMatch = product.category?.name?.toLowerCase().includes(query);
+        const descMatch = product.description?.toLowerCase().includes(query);
+        if (!titleMatch && !catMatch && !descMatch) return false;
+      }
+      if (inStockOnly) {
+        const totalStock = product.product_variants?.length
+          ? product.product_variants.reduce((sum, v) => sum + Number(v.stock ?? 0), 0)
+          : Number(product.stock ?? 0);
+        if (totalStock <= 0) return false;
+      }
+      return true;
+    });
 
-          const colorImages: string[] = [];
-          colorVariants.forEach((v) => {
-            v.product_variant_images?.forEach((img) => {
-              if (img.image_url && !colorImages.includes(img.image_url)) {
-                colorImages.push(img.image_url);
-              }
+    const baseSorted = [...filtered].sort((a, b) =>
+      new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+    );
+
+    const groupedSplit: ExtendedProduct[][] = [];
+
+    baseSorted.forEach((product) => {
+      const productItems: ExtendedProduct[] = [];
+      if (product.split_variants && product.product_variants && product.product_variants.length > 0) {
+        const colors = Array.from(new Set(product.product_variants.map((v) => v.color))).filter(Boolean);
+        if (colors.length > 0) {
+          colors.forEach((color) => {
+            const colorVariants = product.product_variants!.filter((v) => v.color === color);
+            const firstColorVariant = colorVariants[0];
+
+            const colorImages: string[] = [];
+            colorVariants.forEach((v) => {
+              v.product_variant_images?.forEach((img) => {
+                if (img.image_url && !colorImages.includes(img.image_url)) {
+                  colorImages.push(img.image_url);
+                }
+              });
+            });
+
+            const primaryImage = colorImages[0] || product.image;
+            const secondaryImage = colorImages[1] || colorImages[0] || product.image;
+
+            productItems.push({
+              ...product,
+              title: `${product.title} - ${color}`,
+              price: firstColorVariant ? parseFloat(String(firstColorVariant.price)) : product.price,
+              discount: firstColorVariant ? parseFloat(String(firstColorVariant.discount || 0)) : product.discount,
+              image: primaryImage,
+              selectedColorVariant: color,
+              colorSpecificImage: primaryImage,
+              colorSpecificAltImage: secondaryImage,
             });
           });
-
-          const primaryImage = colorImages[0] || product.image;
-          const secondaryImage = colorImages[1] || colorImages[0] || product.image;
-
-          productItems.push({
-            ...product,
-            title: `${product.title} - ${color}`,
-            price: firstColorVariant ? parseFloat(String(firstColorVariant.price)) : product.price,
-            discount: firstColorVariant ? parseFloat(String(firstColorVariant.discount || 0)) : product.discount,
-            image: primaryImage,
-            selectedColorVariant: color,
-            colorSpecificImage: primaryImage,
-            colorSpecificAltImage: secondaryImage,
-          });
-        });
+        } else {
+          productItems.push(product);
+        }
       } else {
         productItems.push(product);
       }
-    } else {
-      productItems.push(product);
-    }
-    if (productItems.length > 0) {
-      groupedSplitProducts.push(productItems);
-    }
-  });
+      if (productItems.length > 0) {
+        groupedSplit.push(productItems);
+      }
+    });
 
-  // Interleave round-robin so color variants of the same product don't sit side-by-side
-  const splitProducts: ExtendedProduct[] = [];
-  let maxVariants = 0;
-  groupedSplitProducts.forEach((group) => {
-    if (group.length > maxVariants) maxVariants = group.length;
-  });
+    // Interleave round-robin so color variants of the same product don't sit side-by-side
+    const interleaved: ExtendedProduct[] = [];
+    let maxVariants = 0;
+    groupedSplit.forEach((group) => {
+      if (group.length > maxVariants) maxVariants = group.length;
+    });
 
-  for (let i = 0; i < maxVariants; i++) {
-    for (let g = 0; g < groupedSplitProducts.length; g++) {
-      if (groupedSplitProducts[g][i]) {
-        splitProducts.push(groupedSplitProducts[g][i]);
+    for (let i = 0; i < maxVariants; i++) {
+      for (let g = 0; g < groupedSplit.length; g++) {
+        if (groupedSplit[g][i]) {
+          interleaved.push(groupedSplit[g][i]);
+        }
       }
     }
-  }
 
-  // Hash helper for deterministic shuffle
-  const getHash = (str: string) => {
-    let hash = 0;
-    for (let i = 0; i < str.length; i++) {
-      hash = (hash << 5) - hash + str.charCodeAt(i);
-      hash |= 0;
-    }
-    return Math.abs(hash);
-  };
+    return interleaved;
+  }, [allProducts, activeFilterCatIds, qParam, inStockOnly]);
 
-  const sortedProducts = [...splitProducts].sort((a, b) => {
-    if (selectedSort === 'low-high') return parseFloat(String(a.price)) - parseFloat(String(b.price));
-    if (selectedSort === 'high-low') return parseFloat(String(b.price)) - parseFloat(String(a.price));
-    if (selectedSort === 'shuffle') {
-      const hashA = getHash(`${a.id}-${a.selectedColorVariant || ''}`);
-      const hashB = getHash(`${b.id}-${b.selectedColorVariant || ''}`);
-      return hashA - hashB;
-    }
-    // Default ('latest') uses the interleaved round-robin order
-    return 0;
-  });
+  const sortedProducts = useMemo(() => {
+    if (selectedSort === 'latest') return splitProducts;
+
+    const getHash = (str: string) => {
+      let hash = 0;
+      for (let i = 0; i < str.length; i++) {
+        hash = (hash << 5) - hash + str.charCodeAt(i);
+        hash |= 0;
+      }
+      return Math.abs(hash);
+    };
+
+    return [...splitProducts].sort((a, b) => {
+      if (selectedSort === 'low-high') return parseFloat(String(a.price)) - parseFloat(String(b.price));
+      if (selectedSort === 'high-low') return parseFloat(String(b.price)) - parseFloat(String(a.price));
+      if (selectedSort === 'shuffle') {
+        const hashA = getHash(`${a.id}-${a.selectedColorVariant || ''}`);
+        const hashB = getHash(`${b.id}-${b.selectedColorVariant || ''}`);
+        return hashA - hashB;
+      }
+      return 0;
+    });
+  }, [splitProducts, selectedSort]);
 
   // Reset to page 1 whenever filters or sort change
   useEffect(() => { setCurrentPage(1); }, [filterParam, selectedSort, selectedCategory, inStockOnly, qParam]);

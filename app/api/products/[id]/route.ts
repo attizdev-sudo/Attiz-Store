@@ -4,6 +4,7 @@ import { supabase, deleteUnreferencedImages } from '@/lib/db';
 import { getSessionCookieFromHeaders, verifySession } from '@/lib/session';
 import { normalizeSeoText } from '@/lib/slug';
 import { resolveUniqueProductSlug } from '@/lib/slug-server';
+import { revalidateStorefrontCatalog } from '@/lib/cache-revalidation';
 
 type Params = Promise<{ id: string }>;
 
@@ -217,6 +218,7 @@ export async function PUT(request: Request, { params }: { params: Params }) {
     }
   }
 
+  revalidateStorefrontCatalog({ includeProducts: true });
   return NextResponse.json({ ...prodData, category_ids: category_ids || [] });
 }
 
@@ -277,6 +279,7 @@ export async function DELETE(request: Request, { params }: { params: Params }) {
     await deleteUnreferencedImages(oldImageUrls);
   }
 
+  revalidateStorefrontCatalog({ includeProducts: true });
   return NextResponse.json({ success: true });
 }
 

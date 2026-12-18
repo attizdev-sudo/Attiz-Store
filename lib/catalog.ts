@@ -1,3 +1,5 @@
+import { cache } from 'react';
+import { unstable_cache } from 'next/cache';
 import { supabase } from '@/lib/db';
 import type {
   Banner,
@@ -89,11 +91,65 @@ export function enrichProducts(rawProducts: any[]): Product[] {
   });
 }
 
-export async function getPublicCatalogSnapshot(): Promise<PublicCatalogSnapshot> {
+const fetchCoreCatalogUncached = async (): Promise<{
+  products: Product[];
+  categories: Category[];
+}> => {
+  if (!supabase) {
+    return { products: [], categories: [] };
+  }
+
+  const [productsRes, categoriesRes] = await Promise.all([
+    supabase
+      .from('products')
+      .select(`
+        *,
+        product_categories (
+          category_id
+        ),
+        product_variants (
+          *,
+          product_variant_images (
+            *
+          )
+        )
+      `)
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('categories')
+      .select('*')
+      .order('sort_order', { ascending: true })
+      .order('name', { ascending: true }),
+  ]);
+
+  if (productsRes.error) {
+    throw productsRes.error;
+  }
+  if (categoriesRes.error) {
+    throw categoriesRes.error;
+  }
+
+  return {
+    products: enrichProducts(productsRes.data || []),
+    categories: (categoriesRes.data as Category[]) || [],
+  };
+};
+
+const getCachedCoreCatalog = unstable_cache(
+  fetchCoreCatalogUncached,
+  ['attiz-core-catalog-v1'],
+  { revalidate: 3600, tags: ['catalog', 'collections'] }
+);
+
+export const getCoreCatalogSnapshot = cache(async () => {
+  return getCachedCoreCatalog();
+});
+
+const fetchCatalogExtrasUncached = async (): Promise<
+  Omit<PublicCatalogSnapshot, 'products' | 'categories'>
+> => {
   if (!supabase) {
     return {
-      products: [],
-      categories: [],
       banners: [],
       editorialBanners: [],
       lookbookStyles: [],
@@ -101,35 +157,8 @@ export async function getPublicCatalogSnapshot(): Promise<PublicCatalogSnapshot>
     };
   }
 
-  try {
-    const [
-      productsRes,
-      categoriesRes,
-      bannersRes,
-      editorialRes,
-      lookbookStylesRes,
-      lookbookSettingsRes,
-    ] = await Promise.all([
-      supabase
-        .from('products')
-        .select(`
-          *,
-          product_categories (
-            category_id
-          ),
-          product_variants (
-            *,
-            product_variant_images (
-              *
-            )
-          )
-        `)
-        .order('created_at', { ascending: false }),
-      supabase
-        .from('categories')
-        .select('*')
-        .order('sort_order', { ascending: true })
-        .order('name', { ascending: true }),
+  const [bannersRes, editorialRes, lookbookStylesRes, lookbookSettingsRes] =
+    await Promise.all([
       supabase
         .from('banners')
         .select('*')
@@ -149,15 +178,43 @@ export async function getPublicCatalogSnapshot(): Promise<PublicCatalogSnapshot>
         .maybeSingle(),
     ]);
 
+  return {
+    banners: (bannersRes.data as Banner[]) || [],
+    editorialBanners: (editorialRes.data as EditorialBanner[]) || [],
+    lookbookStyles: (lookbookStylesRes.data as LookbookStyle[]) || [],
+    lookbookSettings:
+      (lookbookSettingsRes.data as LookbookSettings | null) ||
+      DEFAULT_LOOKBOOK_SETTINGS,
+  };
+};
+
+const getCachedCatalogExtras = unstable_cache(
+  fetchCatalogExtrasUncached,
+  ['attiz-catalog-extras-v1'],
+  { revalidate: 3600, tags: ['catalog'] }
+);
+
+export const getPublicCatalogSnapshot = cache(async (): Promise<PublicCatalogSnapshot> => {
+  if (!supabase) {
     return {
-      products: enrichProducts(productsRes.data || []),
-      categories: (categoriesRes.data as Category[]) || [],
-      banners: (bannersRes.data as Banner[]) || [],
-      editorialBanners: (editorialRes.data as EditorialBanner[]) || [],
-      lookbookStyles: (lookbookStylesRes.data as LookbookStyle[]) || [],
-      lookbookSettings:
-        (lookbookSettingsRes.data as LookbookSettings | null) ||
-        DEFAULT_LOOKBOOK_SETTINGS,
+      products: [],
+      categories: [],
+      banners: [],
+      editorialBanners: [],
+      lookbookStyles: [],
+      lookbookSettings: DEFAULT_LOOKBOOK_SETTINGS,
+    };
+  }
+
+  try {
+    const [core, extras] = await Promise.all([
+      getCoreCatalogSnapshot(),
+      getCachedCatalogExtras(),
+    ]);
+
+    return {
+      ...core,
+      ...extras,
     };
   } catch (err) {
     console.error('Error loading initial catalog snapshot:', err);
@@ -170,4 +227,4 @@ export async function getPublicCatalogSnapshot(): Promise<PublicCatalogSnapshot>
       lookbookSettings: DEFAULT_LOOKBOOK_SETTINGS,
     };
   }
-}
+});

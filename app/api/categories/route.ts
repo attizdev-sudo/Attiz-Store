@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabase } from '@/lib/db';
 import { requireAdminUser } from '@/lib/auth/admin';
+import { revalidateStorefrontCatalog } from '@/lib/cache-revalidation';
 
 export async function GET() {
   const { data, error } = await supabase.from('categories').select('*').order('sort_order', { ascending: true }).order('name', { ascending: true });
@@ -20,5 +21,6 @@ export async function POST(request: Request) {
   }
   const { data, error } = await supabase.from('categories').insert(body).select();
   if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+  revalidateStorefrontCatalog({ includeProducts: true });
   return NextResponse.json(data, { status: 201 });
 }

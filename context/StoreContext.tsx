@@ -16,6 +16,7 @@ interface StoreContextValue {
   lookbookSettings: LookbookSettings;
   dbLoading: boolean;
   hydrateCatalog: (snapshot: PublicCatalogSnapshot) => void;
+  hydrateCoreCatalog: (products: Product[], categories: Category[], isFullCatalog?: boolean) => void;
   refreshData: () => Promise<void>;
   fetchOrders: () => Promise<void>;
   addProduct: (data: Partial<Product>) => Promise<{ data: unknown; error: unknown }>;
@@ -74,8 +75,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [dbLoading, setDbLoading] = useState(true);
 
   const isFetchingRef = useRef(false);
+  const hasHydratedFullCatalogRef = useRef(false);
 
   const hydrateCatalog = useCallback((snapshot: PublicCatalogSnapshot) => {
+    hasHydratedFullCatalogRef.current = true;
     setProducts((prev) => (prev.length > 0 ? prev : snapshot.products));
     setCategories((prev) => (prev.length > 0 ? prev : snapshot.categories));
     setBanners((prev) => (prev.length > 0 ? prev : snapshot.banners));
@@ -84,6 +87,22 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     setLookbookSettings((prev) => snapshot.lookbookSettings || prev);
     setDbLoading(false);
   }, []);
+
+  const hydrateCoreCatalog = useCallback(
+    (nextProducts: Product[], nextCategories: Category[], isFullCatalog = false) => {
+      if (isFullCatalog) {
+        hasHydratedFullCatalogRef.current = true;
+        setProducts((prev) => (prev.length > 0 ? prev : nextProducts));
+      }
+      if (nextCategories.length > 0) {
+        setCategories((prev) => (prev.length > 0 ? prev : nextCategories));
+      }
+      if (isFullCatalog) {
+        setDbLoading(false);
+      }
+    },
+    []
+  );
 
   const fetchProductsOnly = async () => {
     try {
@@ -192,7 +211,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  useEffect(() => { refreshData(); }, []);
+  useEffect(() => {
+    const path = typeof window !== 'undefined' ? window.location.pathname : '';
+    const isAdminOrOrders = path.startsWith('/admin') || path.startsWith('/orders');
+    if (isAdminOrOrders || !hasHydratedFullCatalogRef.current) {
+      refreshData();
+    }
+  }, []);
 
   const addProduct = async (data: Partial<Product>) => {
     const result = await apiFetch('/api/products', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
@@ -304,7 +329,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <StoreContext.Provider value={{
-      products, categories, orders, banners, editorialBanners, lookbookStyles, lookbookSettings, dbLoading, hydrateCatalog, refreshData, fetchOrders: fetchOrdersOnly,
+      products, categories, orders, banners, editorialBanners, lookbookStyles, lookbookSettings, dbLoading, hydrateCatalog, hydrateCoreCatalog, refreshData, fetchOrders: fetchOrdersOnly,
       addProduct, editProduct, deleteProduct,
       addCategory, updateCategory, deleteCategory,
       addBanner, updateBanner, deleteBanner,

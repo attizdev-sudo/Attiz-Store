@@ -1,7 +1,5 @@
 import { cache } from 'react';
-import { unstable_cache } from 'next/cache';
-import { supabase } from '@/lib/db';
-import { enrichProducts } from '@/lib/catalog';
+import { getCoreCatalogSnapshot } from '@/lib/catalog';
 import {
   getCategoryChain,
   getCategoryFullPathSegments,
@@ -23,42 +21,25 @@ export interface CollectionWithCount {
   previewImage?: string;
 }
 
-const fetchAllCollectionsUncached = async (): Promise<{
+export const getActiveCollectionsCatalog = cache(async (): Promise<{
+  categories: Category[];
+  products: Product[];
+}> => {
+  const { categories: rawCats, products: rawProds } = await getCoreCatalogSnapshot();
+  const categories = rawCats.filter((c: any) => c.is_active !== false);
+  const products = rawProds.filter((p) => p.is_active !== false);
+  return { categories, products };
+});
+
+export const getAllCollections = cache(async (): Promise<{
   categories: Category[];
   products: Product[];
   collections: CollectionWithCount[];
 }> => {
-  if (!supabase) {
-    return { categories: [], products: [], collections: [] };
+  const { categories, products } = await getActiveCollectionsCatalog();
+  if (categories.length === 0) {
+    return { categories, products, collections: [] };
   }
-
-  const [{ data: catRows }, { data: prodRows }] = await Promise.all([
-    supabase
-      .from('categories')
-      .select('*')
-      .order('sort_order', { ascending: true })
-      .order('name', { ascending: true }),
-    supabase
-      .from('products')
-      .select(`
-        *,
-        product_categories (
-          category_id
-        ),
-        product_variants (
-          *,
-          product_variant_images (
-            *
-          )
-        )
-      `)
-      .order('created_at', { ascending: false }),
-  ]);
-
-  const categories = ((catRows as Category[]) || []).filter(
-    (c: any) => c.is_active !== false
-  );
-  const products = enrichProducts(prodRows || []).filter((p) => p.is_active !== false);
 
   const getDescendantIds = (rootId: string): string[] => {
     const ids = [rootId];
@@ -94,16 +75,6 @@ const fetchAllCollectionsUncached = async (): Promise<{
   });
 
   return { categories, products, collections };
-};
-
-const getCachedCollections = unstable_cache(
-  fetchAllCollectionsUncached,
-  ['attiz-all-collections-v1'],
-  { revalidate: 60, tags: ['collections'] }
-);
-
-export const getAllCollections = cache(async () => {
-  return getCachedCollections();
 });
 
 function findMatchingCategoryInPool(pool: Category[], rawSegment: string): Category | undefined {
@@ -136,7 +107,7 @@ const getCollectionByPathKey = cache(async (pathKey: string): Promise<{
   const slugSegments = pathKey ? pathKey.split('\u0000') : [];
   if (!Array.isArray(slugSegments) || slugSegments.length === 0) return null;
 
-  const { categories, products } = await getAllCollections();
+  const { categories, products } = await getActiveCollectionsCatalog();
   if (categories.length === 0) return null;
 
   const decodedSegments = slugSegments.map((s) => {

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { supabase, deleteUnreferencedImages } from '@/lib/db';
 import { requireAdminUser } from '@/lib/auth/admin';
+import { revalidateStorefrontCatalog } from '@/lib/cache-revalidation';
 
 type Params = Promise<{ id: string }>;
 
@@ -39,6 +40,7 @@ export async function PUT(request: Request, { params }: { params: Params }) {
     await deleteUnreferencedImages([oldImageUrl]);
   }
 
+  revalidateStorefrontCatalog();
   return NextResponse.json(data);
 }
 
@@ -64,5 +66,6 @@ export async function DELETE(request: Request, { params }: { params: Params }) {
     await deleteUnreferencedImages([imageUrl]);
   }
 
+  revalidateStorefrontCatalog();
   return NextResponse.json({ success: true });
 }

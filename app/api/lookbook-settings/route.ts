@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { supabase } from '@/lib/db';
 import { getSessionCookieFromHeaders, verifySession } from '@/lib/session';
 import type { LookbookSettings } from '@/lib/types';
+import { revalidateStorefrontCatalog } from '@/lib/cache-revalidation';
 
 const DEFAULT_SETTINGS: LookbookSettings = {
   category_id: 'all',
@@ -95,6 +96,7 @@ export async function POST(request: Request) {
       return NextResponse.json(payload);
     }
 
+    revalidateStorefrontCatalog();
     return NextResponse.json(result.data || payload);
   } catch (e: any) {
     return NextResponse.json({ error: e?.message || 'Failed to update lookbook settings' }, { status: 500 });
