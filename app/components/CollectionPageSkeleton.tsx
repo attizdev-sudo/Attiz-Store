@@ -3,24 +3,23 @@ import React from 'react';
 export default function CollectionPageSkeleton() {
   return (
     <div className="min-h-screen bg-[#FAF8F5] text-black">
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-16 animate-pulse">
-        {/* Header skeleton matching ProductGrid */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between mb-4 pb-3 sm:mb-8 sm:pb-6 border-b border-black/10">
-          <div>
-            <div className="w-16 h-3 bg-[#E63B2E]/30 mb-2" />
-            <div className="w-52 sm:w-80 h-9 sm:h-14 bg-black/15" />
-            <div className="hidden sm:block w-80 h-4 bg-black/10 mt-4" />
-          </div>
-          <div className="flex items-center gap-2.5 sm:gap-3 mt-3 md:mt-0">
-            <div className="w-28 h-9 bg-black/10 border border-black/10" />
-            <div className="w-36 h-9 bg-black/10 border border-black/10" />
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-7 animate-pulse">
+        {/* Compact Header Skeleton */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-3.5 pb-3 border-b border-black/10">
+          <div className="w-56 sm:w-80 h-8 sm:h-10 bg-black/15" />
+          <div className="flex items-center gap-2">
+            <div className="w-24 h-8 bg-black/10 border border-black/10" />
+            <div className="w-32 h-8 bg-black/10 border border-black/10" />
           </div>
         </div>
 
-        {/* Category pills skeleton */}
-        <div className="mb-6 sm:mb-12 flex flex-wrap gap-2 sm:gap-3">
-          {['w-32', 'w-20', 'w-24', 'w-28', 'w-24'].map((wClass, idx) => (
-            <div key={idx} className={`${wClass} h-9 bg-black/10 border border-black/10`} />
+        {/* Category Thumbnail Strip Skeleton */}
+        <div className="mb-4 sm:mb-6 flex items-start gap-2.5 sm:gap-3.5 md:gap-4 lg:gap-5 overflow-hidden">
+          {Array.from({ length: 7 }).map((_, idx) => (
+            <div key={idx} className="flex flex-col items-center shrink-0 w-16 sm:w-20 md:flex-1 md:min-w-[104px] md:max-w-[152px] gap-1.5 sm:gap-2">
+              <div className="w-full aspect-square bg-black/10 border border-black/15" />
+              <div className="w-3/4 h-2.5 bg-black/10" />
+            </div>
           ))}
         </div>
 
