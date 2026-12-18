@@ -1,13 +1,14 @@
+'use client';
+
 import React from 'react';
 import Link from 'next/link';
+import { useStore } from '@/context/StoreContext';
+import { getCategoryHref } from '@/lib/collection-paths';
 
-const shopLinks = [
-  { name: 'T-shirts', href: '#' },
-  { name: 'Shirts', href: '#' },
-  { name: 'Hoodies', href: '#' },
-  { name: 'Sweatshirts', href: '#' },
-  { name: 'Bottom wears', href: '#' },
-  { name: 'Accessories', href: '#' },
+const fallbackShopLinks = [
+  { name: 'All Collections', href: '/collections' },
+  { name: 'Shop All Drops', href: '/?parent=All+Collections#catalog-grid' },
+  { name: 'New Arrivals', href: '/#catalog-grid' },
 ];
 
 const policyLinks = [
@@ -21,6 +22,24 @@ const policyLinks = [
 ];
 
 export default function Footer() {
+  const { categories } = useStore();
+
+  const activeCategories = (categories || []).filter((c) => c.is_active !== false);
+  const parentCategories = activeCategories
+    .filter((c) => !c.parent_id)
+    .slice(0, 6);
+
+  const shopLinks =
+    parentCategories.length > 0
+      ? [
+          { name: 'All Collections', href: '/collections' },
+          ...parentCategories.map((cat) => ({
+            name: cat.name,
+            href: getCategoryHref(cat, activeCategories),
+          })),
+        ]
+      : fallbackShopLinks;
+
   return (
     <footer className="bg-[#FAF8F5] border-t-2 border-black pt-6 pb-20 sm:pt-16 sm:pb-8">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -32,9 +51,9 @@ export default function Footer() {
             <ul className="space-y-1.5 sm:space-y-3">
               {shopLinks.map((link) => (
                 <li key={link.name}>
-                  <a href={link.href} className="attiz-mono text-[10px] sm:text-[12px] font-bold text-black hover:text-[#E63B2E] tracking-widest transition-colors duration-200 uppercase">
+                  <Link href={link.href} className="attiz-mono text-[10px] sm:text-[12px] font-bold text-black hover:text-[#E63B2E] tracking-widest transition-colors duration-200 uppercase">
                     {link.name}
-                  </a>
+                  </Link>
                 </li>
               ))}
             </ul>

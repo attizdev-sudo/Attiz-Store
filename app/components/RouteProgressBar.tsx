@@ -1,12 +1,24 @@
 'use client';
 
-import React, { useEffect, useState, useTransition, Suspense } from 'react';
+import React, { useEffect, useState, useRef, Suspense } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 
-export function triggerRouteProgress() {
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('app:start-route-progress'));
+export function triggerRouteProgress(targetUrl?: string) {
+  if (typeof window === 'undefined') return;
+  if (targetUrl) {
+    try {
+      const url = new URL(targetUrl, window.location.origin);
+      if (
+        url.pathname === window.location.pathname &&
+        url.search === window.location.search
+      ) {
+        return;
+      }
+    } catch {
+      /* ignore invalid URL */
+    }
   }
+  window.dispatchEvent(new CustomEvent('app:start-route-progress'));
 }
 
 function ProgressBarInner() {
@@ -14,17 +26,31 @@ function ProgressBarInner() {
   const searchParams = useSearchParams();
   const [isNavigating, setIsNavigating] = useState(false);
   const [progress, setProgress] = useState(0);
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const clearTimers = () => {
+    timersRef.current.forEach((t) => clearTimeout(t));
+    timersRef.current = [];
+  };
 
   const startProgress = () => {
+    clearTimers();
     setIsNavigating(true);
     setProgress(25);
-    setTimeout(() => setProgress((p) => (p >= 25 && p < 65 ? 65 : p)), 150);
-    setTimeout(() => setProgress((p) => (p >= 65 && p < 85 ? 85 : p)), 500);
+    timersRef.current.push(
+      setTimeout(() => setProgress((p) => (p >= 25 && p < 65 ? 65 : p)), 150),
+      setTimeout(() => setProgress((p) => (p >= 65 && p < 85 ? 85 : p)), 500),
+      setTimeout(() => {
+        setIsNavigating(false);
+        setProgress(0);
+      }, 10000)
+    );
   };
 
   // Complete progress bar when route changes
   useEffect(() => {
     if (isNavigating) {
+      clearTimers();
       setProgress(100);
       const timer = setTimeout(() => {
         setIsNavigating(false);
@@ -40,13 +66,15 @@ function ProgressBarInner() {
       startProgress();
     };
     window.addEventListener('app:start-route-progress', handleCustomStart);
-    return () => window.removeEventListener('app:start-route-progress', handleCustomStart);
+    return () => {
+      clearTimers();
+      window.removeEventListener('app:start-route-progress', handleCustomStart);
+    };
   }, []);
 
   // Intercept all internal link clicks for 0ms instant visual feedback
   useEffect(() => {
     const handleDocumentClick = (e: MouseEvent) => {
-      // Ignore modified clicks (cmd, ctrl, shift, middle click)
       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
 
       const target = e.target as HTMLElement | null;
@@ -59,25 +87,21 @@ function ProgressBarInner() {
       if (!href || targetAttr === '_blank') return;
       if (href.startsWith('mailto:') || href.startsWith('tel:') || href.startsWith('javascript:')) return;
 
-      // Handle relative or same-origin URLs
       try {
         const url = new URL(anchor.href, window.location.origin);
         if (url.origin !== window.location.origin) return;
 
-        // Skip in-page hash anchor navigation (e.g., #catalog-grid)
         const isSamePageAnchor =
           url.pathname === window.location.pathname &&
           url.search === window.location.search &&
           Boolean(url.hash);
         if (isSamePageAnchor) return;
 
-        // Skip if clicking link to the current exact page
         const isCurrentUrl =
           url.pathname === window.location.pathname &&
           url.search === window.location.search;
         if (isCurrentUrl) return;
 
-        // Start progress immediately!
         startProgress();
       } catch {
         /* ignore invalid URLs */

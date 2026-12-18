@@ -48,7 +48,12 @@ const sortSizes = (sizes: string[]): string[] => {
   });
 };
 
-function ProductDetailsInner() {
+interface ProductDetailsProps {
+  initialProduct?: Product | null;
+  initialCategory?: { id: string; name: string; slug: string } | null;
+}
+
+function ProductDetailsInner({ initialProduct }: ProductDetailsProps) {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -59,7 +64,10 @@ function ProductDetailsInner() {
   const { user } = useAuth();
 
   const decodedId = id ? decodeURIComponent(id) : '';
-  const product = products.find((p) => p.id === decodedId || (p.slug && p.slug === decodedId));
+  const product =
+    products.find((p) => p.id === decodedId || (p.slug && p.slug === decodedId)) ||
+    initialProduct ||
+    null;
 
   // Smart, contextual "You May Also Like" recommendation engine
   const relatedProducts = React.useMemo(() => {
@@ -101,7 +109,14 @@ function ProductDetailsInner() {
   const [womensSize, setWomensSize] = useState<string>('');
   const [isAddedToast, setIsAddedToast] = useState(false);
   const [isNavigatingBuyNow, setIsNavigatingBuyNow] = useState(false);
-  const [selectedColor, setSelectedColor] = useState<string>('');
+  const [selectedColor, setSelectedColor] = useState<string>(() => {
+    const vars = initialProduct?.product_variants || [];
+    if (vars.length > 0) {
+      const cols = Array.from(new Set(vars.map((v) => v.color))).filter(Boolean);
+      return cols[0] || '';
+    }
+    return '';
+  });
   const [selectionError, setSelectionError] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [activeThumbIdx, setActiveThumbIdx] = useState(0);
@@ -197,7 +212,8 @@ function ProductDetailsInner() {
       }
       setSelectedSize('');
     }
-  }, [id, product, initialColorParam]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, product?.id, initialColorParam]);
 
   const toggleAccordion = (section: keyof typeof accordionOpen) => {
     setAccordionOpen((prev) => ({ ...prev, [section]: !prev[section] }));
@@ -1448,14 +1464,20 @@ function ProductDetailsInner() {
   );
 }
 
-export default function ProductDetails() {
+export default function ProductDetails({
+  initialProduct,
+  initialCategory,
+}: ProductDetailsProps = {}) {
   return (
     <Suspense fallback={
       <div className="min-h-screen bg-[#FAF8F5] flex items-center justify-center">
         <AttizLoader label="Loading product details…" badge="ATTIZ" />
       </div>
     }>
-      <ProductDetailsInner />
+      <ProductDetailsInner
+        initialProduct={initialProduct}
+        initialCategory={initialCategory}
+      />
     </Suspense>
   );
 }

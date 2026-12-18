@@ -5,11 +5,29 @@ import { useRouter } from 'next/navigation';
 import { ArrowRight } from 'lucide-react';
 import { useStore } from '@/context/StoreContext';
 import AttizLoader from '@/app/components/AttizLoader';
+import { triggerRouteProgress } from '@/app/components/RouteProgressBar';
+import { getCategoryHref } from '@/lib/collection-paths';
 import type { LookbookStyle } from '@/lib/types';
 
 export default function PickStyles({ initialLookbookStyles }: { initialLookbookStyles?: LookbookStyle[] }) {
   const router = useRouter();
-  const { lookbookStyles, dbLoading } = useStore();
+  const { lookbookStyles, categories, dbLoading } = useStore();
+
+  const handleStyleClick = (categoryVal: string) => {
+    const matched = (categories || []).find(
+      (c) =>
+        c.id === categoryVal ||
+        c.name.toLowerCase() === (categoryVal || '').toLowerCase()
+    );
+    let target = '/collections';
+    if (matched) {
+      target = getCategoryHref(matched, categories || []);
+    } else if (categoryVal) {
+      target = `/?secondary=${encodeURIComponent(categoryVal)}#catalog-grid`;
+    }
+    triggerRouteProgress(target);
+    router.push(target);
+  };
 
   const resolvedStyles = (lookbookStyles && lookbookStyles.length > 0)
     ? lookbookStyles
@@ -63,7 +81,7 @@ export default function PickStyles({ initialLookbookStyles }: { initialLookbookS
           {slides.map((style, idx) => (
             <div
               key={idx}
-              onClick={() => router.push(`/?secondary=${style.category}#catalog-grid`)}
+              onClick={() => handleStyleClick(style.category)}
               className="flex-1 hover:flex-[2.8] transition-all duration-[800ms] ease-[cubic-bezier(0.25,1,0.3,1)] relative overflow-hidden h-full border-r-[3px] border-black last:border-r-0 cursor-pointer group"
             >
               {/* Background Image */}
@@ -135,7 +153,7 @@ export default function PickStyles({ initialLookbookStyles }: { initialLookbookS
           {slides.map((style, idx) => (
             <div
               key={idx}
-              onClick={() => router.push(`/?secondary=${style.category}#catalog-grid`)}
+              onClick={() => handleStyleClick(style.category)}
               className="relative w-[240px] xs:w-[280px] aspect-[4/5] border-[3px] border-black bg-black shadow-[4px_4px_0_0_#111111] overflow-hidden group cursor-pointer shrink-0 active:scale-[0.99] transition-transform"
             >
               {/* Background Image */}

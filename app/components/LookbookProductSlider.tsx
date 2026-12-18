@@ -8,6 +8,7 @@ import { useStore } from '@/context/StoreContext';
 import { useCart } from '@/context/CartContext';
 import { useWishlist } from '@/context/WishlistContext';
 import { SafeImage } from '@/app/components/SafeImage';
+import { getCategoryHref } from '@/lib/collection-paths';
 import type { Category, LookbookSettings, Product } from '@/lib/types';
 
 function getProductImages(product: Product): { primary: string; secondary?: string } {
@@ -213,10 +214,16 @@ export default function LookbookProductSlider({
     setTimeout(() => setAddedCardId(null), 1500);
   };
 
-  const exploreCategoryUrl =
-    targetCategoryId && targetCategoryId !== 'all'
-      ? `/?secondary=${encodeURIComponent(selectedCategoryName)}#catalog-grid`
-      : '/?parent=All+Collections#catalog-grid';
+  let matchedLookbookCat: Category | undefined;
+  if (targetCategoryId && targetCategoryId !== 'all') {
+    matchedLookbookCat = allCategories.find(
+      (c) => c.id === targetCategoryId || c.name.toLowerCase() === targetCategoryId.toLowerCase()
+    );
+  }
+
+  const exploreCategoryUrl = matchedLookbookCat
+    ? getCategoryHref(matchedLookbookCat, allCategories)
+    : '/collections';
 
   return (
     <section className="py-8 sm:py-16 md:py-20 border-t border-b border-black/10 bg-[#FAF8F5] relative">
