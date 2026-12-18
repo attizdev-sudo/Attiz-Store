@@ -10,9 +10,11 @@ import {
   Layers,
   Search,
   X,
-  Check,
+  Upload,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { useStore } from '@/context/StoreContext';
+import { uploadImage } from '@/lib/db';
 import type { Category } from '@/lib/types';
 
 interface CategoriesManagerProps {
@@ -34,6 +36,8 @@ export default function CategoriesManager({
 
   const [selectedParentId, setSelectedParentId] = useState('');
   const [newCategoryName, setNewCategoryName] = useState('');
+  const [newCategoryImageUrl, setNewCategoryImageUrl] = useState('');
+  const [isUploadingNewImage, setIsUploadingNewImage] = useState(false);
   const [bulkSubcategoryInput, setBulkSubcategoryInput] = useState('');
   const [categorySearchQuery, setCategorySearchQuery] = useState('');
 
@@ -43,7 +47,9 @@ export default function CategoriesManager({
     name: string;
     parent_id?: string | null;
     sort_order: number;
+    image_url?: string | null;
   } | null>(null);
+  const [isUploadingEditImage, setIsUploadingEditImage] = useState(false);
 
   // Drag and drop tracking
   const [draggedCategoryId, setDraggedCategoryId] = useState<string | null>(null);
@@ -74,10 +80,12 @@ export default function CategoriesManager({
         name: newCategoryName.trim(),
         parent_id: null,
         sort_order: 0,
+        image_url: newCategoryImageUrl.trim() || null,
       } as Partial<Category>);
       if (error) throw error;
       setSuccessMsg(`Parent department "${newCategoryName.trim()}" created!`);
       setNewCategoryName('');
+      setNewCategoryImageUrl('');
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to add parent category. Names must be unique.');
     } finally {
@@ -127,6 +135,30 @@ export default function CategoriesManager({
     }
   };
 
+  const handleCategoryImageUpload = async (
+    file: File | undefined,
+    mode: 'new' | 'edit'
+  ) => {
+    if (!file) return;
+    setErrorMsg('');
+    try {
+      if (mode === 'new') setIsUploadingNewImage(true);
+      else setIsUploadingEditImage(true);
+
+      const url = await uploadImage('banner-images', file);
+      if (mode === 'new') {
+        setNewCategoryImageUrl(url);
+      } else {
+        setEditingCategory((prev) => (prev ? { ...prev, image_url: url } : prev));
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to upload category image.');
+    } finally {
+      if (mode === 'new') setIsUploadingNewImage(false);
+      else setIsUploadingEditImage(false);
+    }
+  };
+
   const handleEditCategorySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
@@ -141,6 +173,7 @@ export default function CategoriesManager({
         name: editingCategory.name.trim(),
         parent_id: editingCategory.parent_id || null,
         sort_order: editingCategory.sort_order,
+        image_url: editingCategory.image_url?.trim() || null,
       });
       if (error) throw error;
       setSuccessMsg('Category updated successfully!');
@@ -314,6 +347,118 @@ export default function CategoriesManager({
   const labelCls =
     'text-[9px] font-bold text-brand-dark/50 uppercase tracking-wider block mb-1';
 
+  const renderInlineEditForm = (categoryId: string) => {
+    if (!editingCategory) return null;
+    return (
+      <form onSubmit={handleEditCategorySubmit} className="space-y-2 w-full">
+        <div className="flex gap-1.5 items-center w-full">
+          <input
+            value={editingCategory.name}
+            onChange={(e) =>
+              setEditingCategory({
+                ...editingCategory,
+                name: e.target.value,
+              })
+            }
+            className={inputCls + ' h-7 text-[11px] flex-1'}
+            autoFocus
+          />
+          <input
+            type="number"
+            value={editingCategory.sort_order}
+            onChange={(e) =>
+              setEditingCategory({
+                ...editingCategory,
+                sort_order: parseInt(e.target.value, 10) || 0,
+              })
+            }
+            className={inputCls + ' h-7 text-[11px] w-14 shrink-0'}
+            placeholder="Sort"
+          />
+          <button
+            type="submit"
+            disabled={isUpdating === categoryId || isUploadingEditImage}
+            className="p-1 px-2 bg-brand-brown text-white rounded text-[9px] cursor-pointer shrink-0 h-7 flex items-center justify-center disabled:opacity-50"
+            title="Save Category"
+          >
+            {isUpdating === categoryId ? (
+              <div className="w-3 h-3 rounded-full border border-white border-t-transparent animate-spin" />
+            ) : (
+              <CheckCircle className="w-3.5 h-3.5" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setEditingCategory(null)}
+            className="p-1 px-2 border border-brand-cream-dark text-brand-dark/50 rounded text-[9px] cursor-pointer shrink-0 h-7 flex items-center justify-center"
+            title="Cancel"
+          >
+            X
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2 pt-0.5">
+          <div className="w-8 h-8 rounded border border-brand-cream-dark bg-brand-cream/10 overflow-hidden shrink-0 flex items-center justify-center">
+            {editingCategory.image_url ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={editingCategory.image_url}
+                alt={editingCategory.name}
+                className="w-full h-full object-cover object-top"
+              />
+            ) : (
+              <ImageIcon className="w-3.5 h-3.5 text-brand-dark/30" />
+            )}
+          </div>
+          <input
+            type="url"
+            value={editingCategory.image_url || ''}
+            onChange={(e) =>
+              setEditingCategory({
+                ...editingCategory,
+                image_url: e.target.value,
+              })
+            }
+            placeholder="Cover image URL (optional)"
+            className={inputCls + ' h-7 text-[10px] flex-1'}
+          />
+          <label
+            className={`px-2 h-7 border border-brand-brown text-brand-brown hover:bg-brand-cream/15 rounded text-[9px] font-bold uppercase tracking-wider flex items-center gap-1 cursor-pointer shrink-0 ${
+              isUploadingEditImage ? 'opacity-50 pointer-events-none' : ''
+            }`}
+          >
+            {isUploadingEditImage ? (
+              <div className="w-3 h-3 rounded-full border border-brand-brown border-t-transparent animate-spin" />
+            ) : (
+              <Upload className="w-3 h-3" />
+            )}
+            <span>{isUploadingEditImage ? '...' : 'Upload'}</span>
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              disabled={isUploadingEditImage}
+              onChange={(e) => {
+                handleCategoryImageUpload(e.target.files?.[0], 'edit');
+                e.target.value = '';
+              }}
+            />
+          </label>
+          {editingCategory.image_url && (
+            <button
+              type="button"
+              onClick={() => setEditingCategory({ ...editingCategory, image_url: '' })}
+              className="p-1 h-7 border border-red-200 text-red-600 hover:bg-red-50 rounded text-[9px] cursor-pointer shrink-0 flex items-center justify-center"
+              title="Remove image"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+      </form>
+    );
+  };
+
   const displayCategories = isSequenceMode ? localCategories : categories;
 
   const displayParents = [...displayCategories]
@@ -404,6 +549,64 @@ export default function CategoriesManager({
                   className={inputCls}
                 />
               </div>
+
+              <div className="flex flex-col">
+                <label className={labelCls}>Cover Image (Optional · Square WebP)</label>
+                <div className="flex items-center gap-2">
+                  <div className="w-9 h-9 rounded border border-brand-cream-dark bg-brand-cream/10 overflow-hidden shrink-0 flex items-center justify-center">
+                    {newCategoryImageUrl ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={newCategoryImageUrl}
+                        alt="Preview"
+                        className="w-full h-full object-cover object-top"
+                      />
+                    ) : (
+                      <ImageIcon className="w-4 h-4 text-brand-dark/30" />
+                    )}
+                  </div>
+                  <input
+                    type="url"
+                    disabled={isCreatingParent}
+                    value={newCategoryImageUrl}
+                    onChange={(e) => setNewCategoryImageUrl(e.target.value)}
+                    placeholder="Paste URL or upload"
+                    className={inputCls + ' h-9 text-[11px] flex-1'}
+                  />
+                  <label
+                    className={`px-2.5 h-9 border border-brand-brown text-brand-brown hover:bg-brand-cream/15 rounded text-[9px] font-bold uppercase tracking-wider flex items-center gap-1 cursor-pointer shrink-0 ${
+                      isUploadingNewImage ? 'opacity-50 pointer-events-none' : ''
+                    }`}
+                  >
+                    {isUploadingNewImage ? (
+                      <div className="w-3 h-3 rounded-full border border-brand-brown border-t-transparent animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    <span>{isUploadingNewImage ? '...' : 'Upload'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      disabled={isUploadingNewImage || isCreatingParent}
+                      onChange={(e) => {
+                        handleCategoryImageUpload(e.target.files?.[0], 'new');
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  {newCategoryImageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setNewCategoryImageUrl('')}
+                      className="p-1.5 h-9 border border-red-200 text-red-600 hover:bg-red-50 rounded cursor-pointer shrink-0"
+                      title="Clear image"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
               <button
                 type="submit"
                 disabled={isCreatingParent}
@@ -466,69 +669,35 @@ export default function CategoriesManager({
                       )}
                         <div className="flex flex-col flex-1 min-w-0">
                           {editingCategory?.id === parent.id ? (
-                            <form
-                              onSubmit={handleEditCategorySubmit}
-                              className="flex gap-1.5 items-center w-full"
-                            >
-                              <input
-                                value={editingCategory.name}
-                                onChange={(e) =>
-                                  setEditingCategory({
-                                    ...editingCategory,
-                                    name: e.target.value,
-                                  })
-                                }
-                                className={inputCls + ' h-7 text-[11px] flex-1'}
-                                autoFocus
-                              />
-                              <input
-                                type="number"
-                                value={editingCategory.sort_order}
-                                onChange={(e) =>
-                                  setEditingCategory({
-                                    ...editingCategory,
-                                    sort_order:
-                                      parseInt(e.target.value, 10) || 0,
-                                  })
-                                }
-                                className={
-                                  inputCls + ' h-7 text-[11px] w-14 shrink-0'
-                                }
-                                placeholder="Sort"
-                              />
-                              <button
-                                type="submit"
-                                disabled={isUpdating === parent.id}
-                                className="p-1 px-2 bg-brand-brown text-white rounded text-[9px] cursor-pointer shrink-0 h-7 flex items-center justify-center disabled:opacity-50"
-                              >
-                                {isUpdating === parent.id ? (
-                                  <div className="w-3 h-3 rounded-full border border-white border-t-transparent animate-spin" />
-                                ) : (
-                                  <CheckCircle className="w-3.5 h-3.5" />
-                                )}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setEditingCategory(null)}
-                                className="p-1 px-2 border border-brand-cream-dark text-brand-dark/50 rounded text-[9px] cursor-pointer shrink-0 h-7 flex items-center justify-center"
-                              >
-                                X
-                              </button>
-                            </form>
+                            renderInlineEditForm(parent.id)
                           ) : (
-                            <>
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className="bg-brand-cream-dark/30 text-brand-brown text-[8px] font-extrabold px-1.5 py-0.5 rounded tracking-wider uppercase">
-                                  Ord: {parent.sort_order ?? 0}
-                                </span>
-                                <span className="font-serif text-xs font-bold text-brand-dark uppercase tracking-wider truncate">
-                                  {parent.name}
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="w-8 h-8 rounded border border-brand-cream-dark/70 bg-brand-cream/10 overflow-hidden shrink-0 flex items-center justify-center">
+                                {parent.image_url ? (
+                                  /* eslint-disable-next-line @next/next/no-img-element */
+                                  <img
+                                    src={parent.image_url}
+                                    alt={parent.name}
+                                    className="w-full h-full object-cover object-top"
+                                  />
+                                ) : (
+                                  <ImageIcon className="w-3.5 h-3.5 text-brand-dark/25" />
+                                )}
+                              </div>
+                              <div className="flex flex-col flex-1 min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="bg-brand-cream-dark/30 text-brand-brown text-[8px] font-extrabold px-1.5 py-0.5 rounded tracking-wider uppercase">
+                                    Ord: {parent.sort_order ?? 0}
+                                  </span>
+                                  <span className="font-serif text-xs font-bold text-brand-dark uppercase tracking-wider truncate">
+                                    {parent.name}
+                                  </span>
+                                </div>
+                                <span className="text-[8px] text-brand-dark/40 font-bold uppercase tracking-widest mt-0.5">
+                                  {childCount} subcategories linked
                                 </span>
                               </div>
-                              <span className="text-[8px] text-brand-dark/40 font-bold uppercase tracking-widest mt-0.5">
-                                {childCount} subcategories linked
-                              </span>
-                            </>
+                            </div>
                           )}
                         </div>
                       </div>
@@ -553,6 +722,7 @@ export default function CategoriesManager({
                                 name: parent.name,
                                 parent_id: null,
                                 sort_order: parent.sort_order ?? 0,
+                                image_url: parent.image_url || '',
                               })
                             }
                             className="p-1 border border-brand-cream-dark/60 text-brand-dark/40 hover:text-brand-brown rounded hover:bg-brand-cream/10 cursor-pointer"
@@ -688,72 +858,33 @@ export default function CategoriesManager({
                             )}
                               <div className="flex flex-col flex-1 min-w-0">
                                 {editingCategory?.id === child.id ? (
-                                  <form
-                                    onSubmit={handleEditCategorySubmit}
-                                    className="flex gap-1.5 items-center w-full"
-                                  >
-                                    <input
-                                      value={editingCategory.name}
-                                      onChange={(e) =>
-                                        setEditingCategory({
-                                          ...editingCategory,
-                                          name: e.target.value,
-                                        })
-                                      }
-                                      className={
-                                        inputCls + ' h-7 text-[11px] flex-1'
-                                      }
-                                      autoFocus
-                                    />
-                                    <input
-                                      type="number"
-                                      value={editingCategory.sort_order}
-                                      onChange={(e) =>
-                                        setEditingCategory({
-                                          ...editingCategory,
-                                          sort_order:
-                                            parseInt(e.target.value, 10) || 0,
-                                        })
-                                      }
-                                      className={
-                                        inputCls +
-                                        ' h-7 text-[11px] w-14 shrink-0'
-                                      }
-                                      placeholder="Sort"
-                                    />
-                                    <button
-                                      type="submit"
-                                      disabled={isUpdating === child.id}
-                                      className="p-1 px-2 bg-brand-brown text-white rounded text-[9px] cursor-pointer shrink-0 h-7 flex items-center justify-center disabled:opacity-50"
-                                    >
-                                      {isUpdating === child.id ? (
-                                        <div className="w-3.5 h-3.5 rounded-full border border-white border-t-transparent animate-spin" />
-                                      ) : (
-                                        <CheckCircle className="w-3.5 h-3.5" />
-                                      )}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setEditingCategory(null)}
-                                      className="p-1 px-2 border border-brand-cream-dark text-brand-dark/50 rounded text-[9px] cursor-pointer shrink-0 h-7 flex items-center justify-center"
-                                    >
-                                      X
-                                    </button>
-                                  </form>
+                                  renderInlineEditForm(child.id)
                                 ) : (
-                                  <>
-                                    <div className="flex items-center gap-1.5 flex-wrap">
-                                      <span className="bg-brand-cream-dark/20 text-brand-dark/60 text-[8px] font-extrabold px-1.5 py-0.5 rounded tracking-wider uppercase">
-                                        Ord: {child.sort_order ?? 0}
-                                      </span>
-                                      <span className="font-sans text-xs font-semibold text-brand-dark truncate">
-                                        {child.name}
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    {child.image_url && (
+                                      <div className="w-7 h-7 rounded border border-brand-cream-dark/70 overflow-hidden shrink-0">
+                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                        <img
+                                          src={child.image_url}
+                                          alt={child.name}
+                                          className="w-full h-full object-cover object-top"
+                                        />
+                                      </div>
+                                    )}
+                                    <div className="flex flex-col flex-1 min-w-0">
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="bg-brand-cream-dark/20 text-brand-dark/60 text-[8px] font-extrabold px-1.5 py-0.5 rounded tracking-wider uppercase">
+                                          Ord: {child.sort_order ?? 0}
+                                        </span>
+                                        <span className="font-sans text-xs font-semibold text-brand-dark truncate">
+                                          {child.name}
+                                        </span>
+                                      </div>
+                                      <span className="text-[8px] text-brand-dark/40 font-bold uppercase tracking-widest mt-0.5">
+                                        {linkedProductCount} garments linked
                                       </span>
                                     </div>
-                                    <span className="text-[8px] text-brand-dark/40 font-bold uppercase tracking-widest mt-0.5">
-                                      {linkedProductCount} garments linked
-                                    </span>
-                                  </>
+                                  </div>
                                 )}
                               </div>
                             </div>
@@ -767,6 +898,7 @@ export default function CategoriesManager({
                                       name: child.name,
                                       parent_id: child.parent_id,
                                       sort_order: child.sort_order ?? 0,
+                                      image_url: child.image_url || '',
                                     })
                                   }
                                   className="p-1 text-brand-dark/35 hover:text-brand-brown transition-colors cursor-pointer"

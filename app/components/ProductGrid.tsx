@@ -236,6 +236,56 @@ function ProductGridInner({
     };
   }, [filterParam, allCategories]);
 
+  const categoryPreviewMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    const usedImages = new Set<string>();
+    const rootCats = allCategories.filter((c) => !c.parent_id);
+
+    const collectDescendantIds = (rootId: string): string[] => {
+      const ids = [rootId];
+      const queue = [rootId];
+      while (queue.length > 0) {
+        const curr = queue.shift()!;
+        for (const c of allCategories) {
+          if (c.parent_id === curr && !ids.includes(c.id)) {
+            ids.push(c.id);
+            queue.push(c.id);
+          }
+        }
+      }
+      return ids;
+    };
+
+    for (const cat of rootCats) {
+      if (cat.image_url) {
+        map[cat.name] = cat.image_url;
+        usedImages.add(cat.image_url);
+        continue;
+      }
+
+      const descendantIds = collectDescendantIds(cat.id);
+      const matchingProducts = allProducts.filter((p) => {
+        const pCats = p.category_ids || (p.category_id ? [p.category_id] : []);
+        return pCats.some((cid) => descendantIds.includes(cid)) && Boolean(p.image);
+      });
+
+      const distinct = matchingProducts.find((p) => p.image && !usedImages.has(p.image));
+      const chosen = distinct?.image || matchingProducts[0]?.image;
+      if (chosen) {
+        map[cat.name] = chosen;
+        usedImages.add(chosen);
+      }
+    }
+
+    const allDistinct = allProducts.find((p) => p.image && !usedImages.has(p.image));
+    const allFallback = allDistinct?.image || allProducts[0]?.image;
+    if (allFallback) {
+      map['All Collections'] = allFallback;
+    }
+
+    return map;
+  }, [allCategories, allProducts]);
+
   const qParam = searchParams.get('q');
 
   type ExtendedProduct = Product & { selectedColorVariant?: string; colorSpecificImage?: string; colorSpecificAltImage?: string };
@@ -401,43 +451,46 @@ function ProductGridInner({
         <span className="attiz-display text-[240px] leading-none tracking-tighter uppercase">{bannerTitle}</span>
       </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 sm:py-16">
-        {/* Top Header section */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between mb-4 pb-3 sm:mb-8 sm:pb-6 border-b border-black/10">
-          <div>
-            <span className="attiz-mono text-[10px] sm:text-xs text-[#E63B2E] tracking-[0.25em] uppercase font-bold flex items-center gap-1.5 mb-1 sm:mb-2">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#E63B2E]" /> ATTIZ
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-7">
+        {/* Compact Header & Controls */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-3.5 pb-3 border-b border-black/10">
+          <h1 className="attiz-display text-2xl sm:text-4xl tracking-tight uppercase leading-none flex items-baseline gap-2.5 flex-wrap">
+            <span>{bannerTitle}</span>
+            <span className="attiz-mono text-[11px] sm:text-xs font-bold text-black/55 tracking-wider">
+              ({sortedProducts.length})
             </span>
-            <h1 className="attiz-display text-3xl sm:text-6xl tracking-tight uppercase leading-none">
-              {bannerTitle}
-            </h1>
-            <p className="hidden sm:block attiz-body text-sm text-black/85 mt-4 max-w-md font-light">
-              Architected profiles engineered for comfort. Functional daily wear prioritizing modern ergonomics.
-            </p>
-          </div>
+          </h1>
 
-          {/* Filtering controls unified */}
-          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 mt-3 md:mt-0">
+          <div className="flex flex-wrap items-center gap-2">
+            {hasActiveFilter && (
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="px-2.5 py-1.5 border border-[#E63B2E]/40 text-[#E63B2E] hover:bg-[#E63B2E] hover:text-white transition-colors attiz-mono text-[10px] font-bold uppercase tracking-wider cursor-pointer"
+              >
+                Reset
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setInStockOnly((prev) => !prev)}
               aria-pressed={inStockOnly}
-              className={`px-3 py-2 sm:px-3.5 sm:py-2.5 border attiz-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-2 ${
+              className={`px-2.5 py-1.5 border attiz-mono text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer flex items-center gap-1.5 ${
                 inStockOnly
                   ? 'bg-black text-[#FFCB05] border-black shadow-[2px_2px_0_0_#E63B2E]'
                   : 'bg-black/5 text-black/85 border-black/10 hover:border-black'
               }`}
             >
-              <span className={`w-2 h-2 rounded-full ${inStockOnly ? 'bg-[#FFCB05]' : 'bg-emerald-600'}`} />
-              <span>In Stock Only</span>
+              <span className={`w-1.5 h-1.5 rounded-full ${inStockOnly ? 'bg-[#FFCB05]' : 'bg-emerald-600'}`} />
+              <span>In Stock</span>
             </button>
-            <div className="flex items-center gap-2 px-3 py-2 sm:px-4 sm:py-2.5 bg-black/5 border border-black/10">
-              <SlidersHorizontal className="w-3.5 h-3.5 text-black/85" />
+            <div className="flex items-center gap-1.5 px-2.5 py-1.5 bg-black/5 border border-black/10">
+              <SlidersHorizontal className="w-3 h-3 text-black/85" />
               <select
                 value={selectedSort}
                 onChange={(e) => setSelectedSort(e.target.value)}
                 aria-label="Sort products by"
-                className="bg-transparent attiz-mono text-[10px] sm:text-[11px] font-bold uppercase tracking-wider outline-none cursor-pointer pr-1 sm:pr-2"
+                className="bg-transparent attiz-mono text-[10px] font-bold uppercase tracking-wider outline-none cursor-pointer pr-1"
               >
                 <option value="latest">Latest Arrivals</option>
                 <option value="shuffle">Shuffle / Mixed</option>
@@ -448,11 +501,10 @@ function ProductGridInner({
           </div>
         </div>
 
-        {/* Categories Horizontal Navigation Slider */}
-        <div className="mb-4 sm:mb-12">
-          <div className="flex flex-col gap-4">
-            {/* Category Pills Row (Wraps to next line when overflowing) */}
-            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+        {/* Visual Category Tiles Strip & Subcategory Chips */}
+        <div className="mb-4 sm:mb-6">
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-start gap-2.5 sm:gap-3.5 md:gap-4 lg:gap-5 overflow-x-auto pb-2 pt-0.5 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
               {categories.map((cat) => {
                 const isActive = selectedCategory === cat;
                 const parentObj = allCategories.find((c) => !c.parent_id && c.name === cat);
@@ -464,33 +516,57 @@ function ProductGridInner({
                     : parentObj
                       ? getCollectionPath(parentObj)
                       : `/collections/${encodeURIComponent(slugify(cat))}`;
+                const previewImg = categoryPreviewMap[cat];
 
                 return (
                   <Link
                     key={cat}
                     href={catHref}
-                    className={`px-3.5 py-2 sm:px-4 sm:py-2.5 attiz-mono text-[10px] sm:text-[11px] font-bold tracking-wider uppercase transition-all duration-300 border rounded-none cursor-pointer ${isActive
-                      ? 'bg-black text-white border-black shadow-lg shadow-black/10'
-                      : 'bg-transparent text-black/85 border-black/10 hover:border-black hover:text-black'
-                      }`}
+                    className="group flex flex-col items-center shrink-0 w-16 sm:w-20 md:flex-1 md:min-w-[104px] md:max-w-[152px] cursor-pointer"
                   >
-                    {cat}
+                    <div
+                      className={`w-full aspect-square relative overflow-hidden bg-black/5 transition-all duration-200 flex items-center justify-center ${
+                        isActive
+                          ? 'border-2 border-black shadow-[3px_3px_0_0_#E63B2E] sm:shadow-[4px_4px_0_0_#E63B2E]'
+                          : 'border border-black/25 group-hover:border-black'
+                      }`}
+                    >
+                      {previewImg ? (
+                        <SafeImage
+                          src={previewImg}
+                          alt={cat}
+                          fill
+                          sizes="(max-width: 640px) 64px, (max-width: 1024px) 112px, 160px"
+                          className="object-cover object-top transition-transform duration-300 group-hover:scale-105"
+                        />
+                      ) : (
+                        <span className="attiz-display text-sm sm:text-base md:text-lg text-black/60 uppercase">
+                          {cat.slice(0, 2)}
+                        </span>
+                      )}
+                    </div>
+                    <span
+                      className={`mt-1.5 sm:mt-2 attiz-mono text-[9px] sm:text-[10px] md:text-[11px] leading-tight text-center uppercase w-full line-clamp-2 ${
+                        isActive ? 'text-black font-extrabold' : 'text-black/75 font-semibold group-hover:text-black'
+                      }`}
+                    >
+                      {cat === 'All Collections' ? 'All' : cat.replace(/\s+Collection$/i, '')}
+                    </span>
                   </Link>
                 );
               })}
             </div>
 
             {subcategories.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 border-t border-black/5 pt-4 animate-fadeIn">
-                <span className="attiz-mono text-[9px] font-bold tracking-[0.2em] text-black/85 uppercase mr-2">Subcategories:</span>
+              <div className="flex flex-wrap items-center gap-1.5 border-t border-black/10 pt-2.5 animate-fadeIn">
                 <Link
                   href={activeParentCategory ? getCollectionPath(activeParentCategory) : '/collections'}
-                  className={`px-3 py-1.5 attiz-mono text-[10px] font-bold tracking-wider uppercase transition-all duration-200 border rounded-none cursor-pointer ${!activeSubcategory
-                    ? 'bg-black text-[#FFCB05] border-black shadow-[2px_2px_0_0_#111111] translate-x-[-1px] translate-y-[-1px]'
+                  className={`px-2.5 py-1 attiz-mono text-[10px] font-bold tracking-wider uppercase transition-all duration-200 border rounded-none cursor-pointer ${!activeSubcategory
+                    ? 'bg-black text-[#FFCB05] border-black shadow-[2px_2px_0_0_#111111]'
                     : 'bg-white text-black/80 border-black/15 hover:border-black hover:text-black'
                     }`}
                 >
-                  All {selectedCategory}
+                  All {selectedCategory.replace(/\s+Collection$/i, '')}
                 </Link>
                 {subcategories.map((sub) => {
                   const isActive = activeSubcategory?.id === sub.id;
@@ -498,9 +574,9 @@ function ProductGridInner({
                     <Link
                       key={sub.id}
                       href={getCollectionPath(sub)}
-                      className={`px-3 py-1.5 attiz-mono text-[10px] font-bold tracking-wider uppercase transition-all duration-200 border rounded-none cursor-pointer ${isActive
-                        ? 'bg-black text-[#FFCB05] border-black shadow-[2px_2px_0_0_#111111] translate-x-[-1px] translate-y-[-1px]'
-                        : 'bg-white text-black/85 border-black/10 hover:border-black hover:text-black'
+                      className={`px-2.5 py-1 attiz-mono text-[10px] font-bold tracking-wider uppercase transition-all duration-200 border rounded-none cursor-pointer ${isActive
+                        ? 'bg-black text-[#FFCB05] border-black shadow-[2px_2px_0_0_#111111]'
+                        : 'bg-white text-black/85 border-black/15 hover:border-black hover:text-black'
                         }`}
                     >
                       {sub.name}
@@ -511,27 +587,6 @@ function ProductGridInner({
             )}
           </div>
         </div>
-
-        {/* Filter Breadcrumbs */}
-        {hasActiveFilter && (
-          <div className="mb-8 p-4 bg-black/[0.03] border border-black/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center flex-wrap gap-2 attiz-mono text-[11px] font-medium tracking-wide text-black/85">
-              <span className="text-black/90">Active Scope:</span>
-              <span className="text-black font-bold">{parentParam || (initialCollectionId ? selectedCategory : 'All Collections')}</span>
-              {secondaryParam && <><span className="text-black/90">→</span><span className="text-black font-bold">{secondaryParam}</span></>}
-              {(subcategoryParam || (initialCollectionId && activeSubcategory)) && <><span className="text-black/90">→</span><span className="text-black font-bold">{subcategoryParam || activeSubcategory?.name}</span></>}
-              {qParam && <><span className="text-black/90">•</span><span className="text-black font-bold">&ldquo;{qParam}&rdquo;</span></>}
-              {inStockOnly && <><span className="text-black/90">•</span><span className="text-emerald-700 font-bold">In Stock</span></>}
-              <span className="ml-1 px-2 py-0.5 bg-black/10 text-[10px] text-black font-bold">{sortedProducts.length} items</span>
-            </div>
-            <button
-              onClick={handleResetFilters}
-              className="attiz-mono text-[10px] font-bold tracking-widest text-[#E63B2E] uppercase hover:underline cursor-pointer self-start sm:self-auto"
-            >
-              Reset Filters
-            </button>
-          </div>
-        )}
 
         {/* Product System Grid */}
         {isLoading ? (

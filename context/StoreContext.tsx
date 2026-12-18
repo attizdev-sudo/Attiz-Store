@@ -23,7 +23,7 @@ interface StoreContextValue {
   editProduct: (id: string, updates: Partial<Product>) => Promise<{ data: unknown; error: unknown }>;
   deleteProduct: (id: string) => Promise<{ data: unknown; error: unknown }>;
   addCategory: (data: Partial<Category> | Partial<Category>[]) => Promise<{ data: unknown; error: unknown }>;
-  updateCategory: (id: string, updates: { name: string; parent_id?: string | null; sort_order?: number }) => Promise<{ data: unknown; error: unknown }>;
+  updateCategory: (id: string, updates: { name: string; parent_id?: string | null; sort_order?: number; image_url?: string | null }) => Promise<{ data: unknown; error: unknown }>;
   deleteCategory: (id: string) => Promise<{ data: unknown; error: unknown }>;
   addBanner: (data: Partial<Banner>) => Promise<{ data: unknown; error: unknown }>;
   updateBanner: (id: string, updates: Partial<Banner>) => Promise<{ data: unknown; error: unknown }>;
@@ -240,7 +240,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return result;
   };
 
-  const updateCategory = async (id: string, updates: { name: string; parent_id?: string | null; sort_order?: number }) => {
+  const updateCategory = async (id: string, updates: { name: string; parent_id?: string | null; sort_order?: number; image_url?: string | null }) => {
     const result = await apiFetch(`/api/categories/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(updates) });
     if (!result.error) await refreshData();
     return result;
