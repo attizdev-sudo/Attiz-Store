@@ -10,7 +10,10 @@ import { useAuth } from '@/context/AuthContext';
 import { useStore } from '@/context/StoreContext';
 import { useWishlist } from '@/context/WishlistContext';
 import { SafeImage } from '@/app/components/SafeImage';
+import dynamic from 'next/dynamic';
 import { triggerRouteProgress } from '@/app/components/RouteProgressBar';
+
+const SearchOverlay = dynamic(() => import('@/app/components/SearchOverlay'), { ssr: false });
 import { getCategoryHref } from '@/lib/collection-paths';
 import type { Category } from '@/lib/types';
 
@@ -21,7 +24,6 @@ export default function Navbar() {
   const [isCollectionsOpen, setIsCollectionsOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [activeBottomNavTab, setActiveBottomNavTab] = useState<'home' | 'collections' | 'search' | 'cart' | 'account' | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
   const [expandedParentIds, setExpandedParentIds] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState('HOME');
   const [isProfileDropdownOpen, setIsProfileDropdownOpen] = useState(false);
@@ -78,15 +80,7 @@ export default function Navbar() {
     setHoverTimeoutId(timeout);
   };
 
-  const handleSearchSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!searchQuery.trim()) return;
-    setActiveBottomNavTab('search');
-    setIsSearchOpen(true);
-  };
-
-  const [addedCardId, setAddedCardId] = useState<string | null>(null);
-  const { cartItems, isCartOpen, setIsCartOpen, addToCart } = useCart();
+  const { cartItems, isCartOpen, setIsCartOpen } = useCart();
   const { user, logout } = useAuth();
   const { categories, products } = useStore();
   const { wishlistItems, isWishlisted, toggleWishlist } = useWishlist();
@@ -102,17 +96,6 @@ export default function Navbar() {
       document.body.style.overflow = '';
     };
   }, [isCollectionsOpen, isCartOpen, isSearchOpen, isMobileProfileOpen, isMobileMenuOpen]);
-
-  const liveSearchResults = searchQuery.trim().length > 0
-    ? products.filter((p) => {
-      const q = searchQuery.toLowerCase().trim();
-      const titleMatch = p.title.toLowerCase().includes(q);
-      const descMatch = p.description?.toLowerCase().includes(q);
-      const catMatch = p.category?.name?.toLowerCase().includes(q);
-      const colorMatch = p.product_variants?.some((v: any) => v.color?.toLowerCase().includes(q));
-      return titleMatch || descMatch || catMatch || colorMatch;
-    })
-    : products;
 
   const cartCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
 
@@ -520,7 +503,6 @@ export default function Navbar() {
         <button
           onClick={() => {
             setActiveBottomNavTab('home');
-            setSearchQuery('');
             setIsCartOpen(false);
             setIsCollectionsOpen(false);
             setIsSearchOpen(false);
@@ -643,217 +625,14 @@ export default function Navbar() {
         )}
       </nav>
 
-      {/* ── MOBILE SEARCH PAGE VIEW OVERLAY (Dedicated Mobile Screen) ── */}
+      {/* ── SEARCH OVERLAY (Lazy-loaded Separate Component) ── */}
       {isSearchOpen && (
-        <div className="fixed top-[56px] left-0 right-0 bottom-[56px] lg:top-20 lg:bottom-0 z-[9980] bg-[#FAF8F5] flex flex-col animate-in fade-in slide-in-from-bottom-4 duration-200">
-
-          {/* Form & Static Input Header */}
-          <div className="p-3.5 bg-white border-b-2 border-black shrink-0 shadow-sm sticky top-0 z-10">
-            <form onSubmit={handleSearchSubmit}>
-              <div className="relative flex items-center">
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search Skull, Polo, Oversized, Hoodies..."
-                  autoFocus
-                  className="w-full bg-[#FAF8F5] border-2 border-black py-3 px-4 pr-24 attiz-mono text-xs font-bold text-black focus:outline-none focus:ring-2 focus:ring-[#FFCB05]"
-                />
-                {searchQuery.trim().length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="absolute right-20 text-black/50 hover:text-black p-1 cursor-pointer"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                )}
-                <button
-                  type="submit"
-                  className="absolute right-1.5 py-1.5 px-3.5 bg-black text-[#FFCB05] hover:bg-[#E63B2E] hover:text-white transition-colors attiz-mono text-xs font-bold uppercase cursor-pointer border border-black"
-                >
-                  Search
-                </button>
-              </div>
-            </form>
-          </div>
-
-          {/* Main Scrollable Content Body - Product Grid */}
-          <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 space-y-4 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
-
-            {/* Popular Quick Search Pills */}
-            <div className="bg-white border-2 border-black p-3 shadow-[3px_3px_0_0_#111111] space-y-2">
-              <span className="attiz-mono text-[9px] font-black text-black/60 uppercase tracking-widest block">
-                Popular Searches
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {['Skull', 'Oversized', 'Polo', 'Black', 'Acid Wash', 'Heavyweight', 'Graphic'].map((tag) => (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => {
-                      setActiveBottomNavTab('search');
-                      setSearchQuery(tag);
-                    }}
-                    className={`py-1 px-2.5 border attiz-mono text-[10px] font-extrabold uppercase tracking-wider transition-all cursor-pointer ${searchQuery.toLowerCase() === tag.toLowerCase()
-                        ? 'bg-[#FFCB05] text-black border-black shadow-[2px_2px_0_0_#000]'
-                        : 'bg-[#FAF8F5] border-black/20 hover:border-black hover:bg-black hover:text-[#FFCB05] text-black'
-                      }`}
-                  >
-                    {tag}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Results Title Header */}
-            <div className="flex items-center justify-between px-1">
-              <span className="attiz-mono text-[10px] font-black text-black uppercase tracking-widest">
-                {searchQuery.trim().length > 0
-                  ? `Results for "${searchQuery}" (${liveSearchResults.length})`
-                  : `All Products (${liveSearchResults.length})`}
-              </span>
-              {searchQuery.trim().length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="attiz-mono text-[9px] font-bold text-[#E63B2E] uppercase hover:underline cursor-pointer"
-                >
-                  Clear Filter ✕
-                </button>
-              )}
-            </div>
-
-            {/* Product Grid - Identical to ProductGrid.tsx */}
-            {liveSearchResults.length > 0 ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-x-3.5 gap-y-6">
-                {liveSearchResults.map((product) => {
-                  const discount = product.discount || 0;
-                  const originalPrice = parseFloat(String(product.price || 0));
-                  const itemGst = (product as any).gst_rate || product.product_variants?.[0]?.gst_rate || 0;
-                  const taxable = Math.max(0, originalPrice * (1 - discount / 100));
-                  const finalPrice = Math.round(taxable * (1 + itemGst / 100));
-                  const mrpInclusiveGst = Math.round(originalPrice * (1 + itemGst / 100));
-                  const isLiked = isWishlisted(product.id);
-
-                  const handleQuickAdd = (e: React.MouseEvent) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    const selectedSize = product.sizes ? product.sizes.split(',')[0].trim() : 'M';
-                    addToCart({
-                      ...product,
-                      price: finalPrice,
-                      quantity: 1,
-                      selectedSize,
-                      selectedColor: (product as any).color || '',
-                    } as any, false);
-
-                    setAddedCardId(product.id);
-                    setTimeout(() => setAddedCardId(null), 1500);
-                  };
-
-                  return (
-                    <div key={product.id} className="group relative flex flex-col justify-between">
-                      <Link
-                        href={`/product/${product.id}`}
-                        onClick={() => setIsSearchOpen(false)}
-                        className="flex flex-col h-full relative"
-                      >
-                        {/* Media container */}
-                        <div className="relative aspect-[3/4] bg-[#F0EDE6] overflow-hidden transition-all duration-500 ease-out group-hover:shadow-xl group-hover:shadow-black/5">
-                          {/* Product Image */}
-                          <SafeImage
-                            src={product.image}
-                            alt={product.title}
-                            fill
-                            className="object-cover object-center transition-all duration-700 ease-out scale-100 group-hover:scale-105"
-                            sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
-                          />
-
-                          {/* Floating Discount Badge */}
-                          {discount > 0 && (
-                            <div className="absolute top-2 left-2 z-20 bg-black text-white px-1.5 py-0.5 attiz-mono text-[8px] sm:text-[9px] font-bold tracking-wider uppercase">
-                              Save {discount}%
-                            </div>
-                          )}
-
-                          {/* Wishlist Button */}
-                          <button
-                            onClick={(e) => {
-                              e.preventDefault();
-                              e.stopPropagation();
-                              toggleWishlist(product);
-                            }}
-                            className="absolute top-2.5 right-2.5 z-20 w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center bg-white/90 backdrop-blur-sm rounded-full shadow-sm hover:bg-white active:scale-90 transition-transform duration-100 cursor-pointer"
-                            aria-label="Wishlist item"
-                          >
-                            <Heart className={`w-3.5 h-3.5 transition-colors duration-100 ${isLiked ? 'fill-[#E63B2E] stroke-[#E63B2E]' : 'stroke-black fill-none'}`} />
-                          </button>
-                        </div>
-
-                        {/* Metadata Content */}
-                        <div className="pt-3 flex flex-col justify-between grow">
-                          <div>
-                            <h4 className="attiz-body text-[13px] sm:text-[14px] font-medium text-black/90 group-hover:text-black transition-colors line-clamp-2 leading-snug">
-                              {product.title}
-                            </h4>
-                          </div>
-
-                          <div className="flex items-baseline justify-between mt-2.5 pt-2 border-t border-black/5">
-                            <div className="flex items-baseline gap-1.5">
-                              {discount > 0 ? (
-                                <>
-                                  <span className="attiz-mono text-[14px] sm:text-[15px] font-bold text-[#E63B2E]">
-                                    ₹{finalPrice.toLocaleString('en-IN')}
-                                  </span>
-                                  <span className="attiz-body text-xs text-black/85 line-through font-light">
-                                    ₹{mrpInclusiveGst.toLocaleString('en-IN')}
-                                  </span>
-                                </>
-                              ) : (
-                                <span className="attiz-mono text-[14px] sm:text-[15px] font-bold text-black font-semibold">
-                                  ₹{finalPrice.toLocaleString('en-IN')}
-                                </span>
-                              )}
-                            </div>
-
-                            {/* Mobile Action Button Trigger */}
-                            <button
-                              onClick={handleQuickAdd}
-                              className={`w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-none cursor-pointer transition-colors ${addedCardId === product.id ? 'bg-emerald-600 text-white' : 'bg-black text-white'
-                                }`}
-                              aria-label="Add to cart"
-                            >
-                              {addedCardId === product.id ? (
-                                <Check className="w-3.5 h-3.5" />
-                              ) : (
-                                <ShoppingBag className="w-3.5 h-3.5" />
-                              )}
-                            </button>
-                          </div>
-                        </div>
-                      </Link>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="p-8 bg-white border-2 border-black shadow-[4px_4px_0_0_#111111] text-center space-y-3">
-                <span className="attiz-mono text-xs font-bold text-black/70 uppercase block">
-                  No matching products found for &quot;{searchQuery}&quot;
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="py-2 px-4 bg-black text-[#FFCB05] attiz-mono text-xs font-bold uppercase border border-black"
-                >
-                  View All Products
-                </button>
-              </div>
-            )}
-
-          </div>
-        </div>
+        <SearchOverlay
+          onClose={() => {
+            setIsSearchOpen(false);
+            setActiveBottomNavTab(null);
+          }}
+        />
       )}
 
       {/* ── MOBILE COLLECTIONS PAGE MODAL (Aesthetic 2 Per Row Cards) ── */}

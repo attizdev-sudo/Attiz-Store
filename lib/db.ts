@@ -229,6 +229,7 @@ export async function deleteUnreferencedImages(urls: string[]): Promise<void> {
       { count: editorialBannerImgCount },
       { count: lookbookStyleImgCount },
       { count: categoryImgCount },
+      { count: categorySizeChartCount },
     ] = await Promise.all([
       supabase.from('product_variant_images').select('*', { count: 'exact', head: true }).eq('image_url', url),
       supabase.from('products').select('*', { count: 'exact', head: true }).eq('size_chart', url),
@@ -236,9 +237,10 @@ export async function deleteUnreferencedImages(urls: string[]): Promise<void> {
       supabase.from('editorial_banners').select('*', { count: 'exact', head: true }).eq('image_url', url),
       supabase.from('lookbook_styles').select('*', { count: 'exact', head: true }).eq('image_url', url),
       supabase.from('categories').select('*', { count: 'exact', head: true }).eq('image_url', url),
+      supabase.from('categories').select('*', { count: 'exact', head: true }).eq('size_chart_url', url),
     ]);
 
-    const totalRefs = (variantImgCount || 0) + (productSizeChartCount || 0) + (bannerImgCount || 0) + (editorialBannerImgCount || 0) + (lookbookStyleImgCount || 0) + (categoryImgCount || 0);
+    const totalRefs = (variantImgCount || 0) + (productSizeChartCount || 0) + (bannerImgCount || 0) + (editorialBannerImgCount || 0) + (lookbookStyleImgCount || 0) + (categoryImgCount || 0) + (categorySizeChartCount || 0);
 
     if (totalRefs === 0) {
       const { error } = await supabase.storage.from(resolvedBucket).remove([filePath]);

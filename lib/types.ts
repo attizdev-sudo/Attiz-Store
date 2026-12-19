@@ -88,6 +88,7 @@ export interface Category {
   name: string;
   slug?: string | null;
   image_url?: string | null;
+  size_chart_url?: string | null;
   is_active?: boolean;
   parent_id?: string | null;
   sort_order?: number;

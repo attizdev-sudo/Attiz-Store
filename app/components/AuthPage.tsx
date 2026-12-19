@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { Phone, Lock, ChevronRight, Check, Mail, RefreshCw, MailCheck, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import AttizLoader from '@/app/components/AttizLoader';
+import { triggerRouteProgress } from '@/app/components/RouteProgressBar';
 
 // ── Google Brand Icon ─────────────────────────────────────────────────────────
 function GoogleIcon() {
@@ -94,16 +95,26 @@ export default function AuthPage({ defaultMode = 'login' }: { defaultMode?: 'log
   const [resendSent, setResendSent] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const hasRedirectedRef = useRef(false);
+
+  const getRedirectTarget = (role?: string) => {
+    const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    const redirectUrl = params?.get('redirect');
+    if (redirectUrl && redirectUrl.startsWith('/')) return redirectUrl;
+    return role === 'admin' ? '/admin' : '/';
+  };
 
   useEffect(() => {
-    if (user) {
-      const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-      const redirectUrl = params?.get('redirect');
-      if (redirectUrl && redirectUrl.startsWith('/')) {
-        router.push(redirectUrl);
-      } else {
-        router.push(user.role === 'admin' ? '/admin' : '/');
-      }
+    const target = getRedirectTarget();
+    router.prefetch(target);
+  }, [router]);
+
+  useEffect(() => {
+    if (user && !hasRedirectedRef.current) {
+      hasRedirectedRef.current = true;
+      const target = getRedirectTarget(user.role);
+      triggerRouteProgress(target);
+      router.replace(target);
     }
   }, [user, router]);
 
@@ -161,6 +172,7 @@ export default function AuthPage({ defaultMode = 'login' }: { defaultMode?: 'log
 
   const handleSignUpSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading) return;
     setErrorMsg('');
     setSuccessMsg('');
     if (signUpDetails.password !== signUpDetails.confirmPassword) { setErrorMsg('Passwords do not match.'); return; }
@@ -168,36 +180,42 @@ export default function AuthPage({ defaultMode = 'login' }: { defaultMode?: 'log
     if (!signUpDetails.acceptTerms) { setErrorMsg('You must accept the terms & conditions.'); return; }
     setIsLoading(true);
     const res = await signup(signUpDetails.firstName, signUpDetails.lastName, signUpDetails.email, signUpDetails.phone, signUpDetails.password, signUpDetails.acceptTerms);
-    setIsLoading(false);
     if (res.success) {
       if (res.pending) {
+        setIsLoading(false);
         setPendingVerification({ email: signUpDetails.email, message: res.message || '' });
       } else {
         setSuccessMsg('Account created! Redirecting...');
-        const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-        const redirectUrl = params?.get('redirect');
-        const target = redirectUrl && redirectUrl.startsWith('/') ? redirectUrl : '/';
-        setTimeout(() => { setSuccessMsg(''); router.push(target); }, 1500);
+        if (!hasRedirectedRef.current) {
+          hasRedirectedRef.current = true;
+          const target = getRedirectTarget(res.user?.role);
+          triggerRouteProgress(target);
+          router.replace(target);
+        }
       }
     } else {
+      setIsLoading(false);
       setErrorMsg(res.message || 'Registration failed.');
     }
   };
 
   const handleSignInSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isLoading) return;
     setErrorMsg('');
     setEmailNotVerified(false);
     setIsLoading(true);
-    const res = await signin(signInDetails.email, signInDetails.password);
-    setIsLoading(false);
+    const res = await signin(signInDetails.email.trim(), signInDetails.password);
     if (res.success) {
-      setSuccessMsg('Welcome back!');
-      const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
-      const redirectUrl = params?.get('redirect');
-      const target = redirectUrl && redirectUrl.startsWith('/') ? redirectUrl : (res.user?.role === 'admin' ? '/admin' : '/');
-      setTimeout(() => { setSuccessMsg(''); router.push(target); }, 1200);
+      setSuccessMsg('Welcome back! Redirecting...');
+      if (!hasRedirectedRef.current) {
+        hasRedirectedRef.current = true;
+        const target = getRedirectTarget(res.user?.role);
+        triggerRouteProgress(target);
+        router.replace(target);
+      }
     } else {
+      setIsLoading(false);
       if (res.code === 'EMAIL_NOT_VERIFIED') setEmailNotVerified(true);
       setErrorMsg(res.message || 'Sign in failed.');
     }
@@ -401,10 +419,11 @@ export default function AuthPage({ defaultMode = 'login' }: { defaultMode?: 'log
               />
               <button
                 type="submit"
-                disabled={isLoading}
-                className="w-full py-3 border-[3px] border-black attiz-display text-[11px] tracking-[0.15em] uppercase bg-black text-[#FFCB05] shadow-[4px_4px_0_0_#E63B2E] hover:bg-white hover:text-black hover:shadow-[2px_2px_0_0_#111111] hover:translate-x-[2px] hover:translate-y-[2px] transition-all cursor-pointer disabled:opacity-50 mt-1"
+                disabled={isLoading || googleLoading}
+                className="w-full py-3 border-[3px] border-black attiz-display text-[11px] tracking-[0.15em] uppercase bg-black text-[#FFCB05] shadow-[4px_4px_0_0_#E63B2E] hover:bg-white hover:text-black hover:shadow-[2px_2px_0_0_#111111] hover:translate-x-[2px] hover:translate-y-[2px] transition-all cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed mt-1 flex items-center justify-center gap-2"
               >
-                {isLoading ? 'Signing In...' : 'Sign In'}
+                {isLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>{isLoading ? (successMsg ? 'Redirecting...' : 'Signing In...') : 'Sign In'}</span>
               </button>
             </form>
           ) : (
@@ -495,10 +514,11 @@ export default function AuthPage({ defaultMode = 'login' }: { defaultMode?: 'log
 
               <button
                 type="submit"
-                disabled={isLoading}
-                className="w-full py-3 border-[3px] border-black attiz-display text-[11px] tracking-[0.15em] uppercase bg-black text-[#FFCB05] shadow-[4px_4px_0_0_#E63B2E] hover:bg-white hover:text-black hover:shadow-[2px_2px_0_0_#111111] hover:translate-x-[2px] hover:translate-y-[2px] transition-all cursor-pointer disabled:opacity-50 mt-1"
+                disabled={isLoading || googleLoading}
+                className="w-full py-3 border-[3px] border-black attiz-display text-[11px] tracking-[0.15em] uppercase bg-black text-[#FFCB05] shadow-[4px_4px_0_0_#E63B2E] hover:bg-white hover:text-black hover:shadow-[2px_2px_0_0_#111111] hover:translate-x-[2px] hover:translate-y-[2px] transition-all cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed mt-1 flex items-center justify-center gap-2"
               >
-                {isLoading ? 'Creating Account...' : 'Create Account'}
+                {isLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>{isLoading ? (successMsg ? 'Redirecting...' : 'Creating Account...') : 'Create Account'}</span>
               </button>
             </form>
           )}
