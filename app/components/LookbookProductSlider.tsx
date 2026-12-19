@@ -392,7 +392,7 @@ export default function LookbookProductSlider({
                         {/* Mobile Action Button Trigger */}
                         <button
                           onClick={(e) => handleAddToCart(e, product)}
-                          className={`lg:hidden w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-none cursor-pointer transition-colors ${addedCardId === product.id ? 'bg-emerald-600 text-white' : 'bg-black text-white'
+                          className={`lg:hidden w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-none cursor-pointer transition-colors ${addedCardId === product.id ? 'bg-[#FAF8F5] text-black border border-black' : 'bg-black text-white'
                             }`}
                           aria-label="Add to cart context"
                         >

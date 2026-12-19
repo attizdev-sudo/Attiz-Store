@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Phone, Lock, ChevronRight, Check, Mail, RefreshCw, MailCheck, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
@@ -417,6 +418,14 @@ export default function AuthPage({ defaultMode = 'login' }: { defaultMode?: 'log
                   </button>
                 }
               />
+              <div className="flex justify-end">
+                <Link
+                  href="/forgot-password"
+                  className="attiz-mono text-[9px] font-bold tracking-wider uppercase text-black/60 hover:text-[#E63B2E] transition-colors"
+                >
+                  Forgot password?
+                </Link>
+              </div>
               <button
                 type="submit"
                 disabled={isLoading || googleLoading}

@@ -313,7 +313,7 @@ export default function WishlistPage() {
                             type="button"
                             onClick={(e) => handleQuickAddItem(e, item)}
                             className={`lg:hidden w-8 h-8 flex items-center justify-center rounded-none cursor-pointer transition-colors ${
-                              isAdded ? 'bg-emerald-600 text-white' : 'bg-black text-white'
+                              isAdded ? 'bg-[#FAF8F5] text-black border border-black' : 'bg-black text-white'
                             }`}
                             aria-label="Quick add to cart"
                           >
