@@ -58,6 +58,7 @@ CREATE TABLE public.categories (
   sort_order integer DEFAULT 0,
   slug text UNIQUE,
   image_url text,
+  size_chart_url text,
   is_active boolean DEFAULT true,
   CONSTRAINT categories_pkey PRIMARY KEY (id),
   CONSTRAINT categories_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES public.categories(id)

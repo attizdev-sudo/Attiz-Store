@@ -61,7 +61,7 @@ function ProductDetailsInner({ initialProduct, initialRelatedProducts }: Product
   const searchParams = useSearchParams();
   const initialColorParam = searchParams.get('color');
   const { addToCart, startBuyNow, setIsCartOpen, openQuickAdd } = useCart();
-  const { products, dbLoading } = useStore();
+  const { products, categories, dbLoading } = useStore();
   const { isWishlisted: checkIsWishlisted, toggleWishlist } = useWishlist();
   const { user } = useAuth();
 
@@ -78,6 +78,34 @@ function ProductDetailsInner({ initialProduct, initialRelatedProducts }: Product
     }
     return initialRelatedProducts || [];
   }, [product, products, initialRelatedProducts]);
+
+  // Resolve shared category size chart (checks direct category/subcategory first, then walks up parent_id)
+  const effectiveSizeChartUrl = React.useMemo(() => {
+    if (!product) return '';
+    const catById = new Map(categories.map((c) => [c.id, c]));
+    const productCatIds = product.category_ids && product.category_ids.length > 0
+      ? product.category_ids
+      : product.category_id
+        ? [product.category_id]
+        : [];
+
+    for (const cid of productCatIds) {
+      const cat = catById.get(cid);
+      if (cat?.size_chart_url) return cat.size_chart_url;
+    }
+
+    for (const cid of productCatIds) {
+      let curr = catById.get(cid);
+      const visited = new Set<string>();
+      while (curr?.parent_id && !visited.has(curr.parent_id)) {
+        visited.add(curr.parent_id);
+        curr = catById.get(curr.parent_id);
+        if (curr?.size_chart_url) return curr.size_chart_url;
+      }
+    }
+
+    return product.size_chart || 'https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=800';
+  }, [product, categories]);
 
   const [selectedSize, setSelectedSize] = useState<string>('');
   const [mensSize, setMensSize] = useState<string>('');
@@ -1504,7 +1532,7 @@ function ProductDetailsInner({ initialProduct, initialRelatedProducts }: Product
               <div className="flex-1 overflow-auto p-3 sm:p-5 flex items-center justify-center bg-white">
                 <div className="relative w-full h-full min-h-[250px] max-h-[58vh] flex items-center justify-center">
                   <img
-                    src={product?.size_chart || 'https://images.unsplash.com/photo-1581091226825-a6a2a5aee158?w=800'}
+                    src={effectiveSizeChartUrl}
                     alt="Size Chart"
                     className="max-w-full max-h-[55vh] object-contain border-2 border-black shadow-[4px_4px_0_0_#111111]"
                   />

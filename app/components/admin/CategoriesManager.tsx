@@ -12,6 +12,7 @@ import {
   X,
   Upload,
   Image as ImageIcon,
+  Ruler,
 } from 'lucide-react';
 import { useStore } from '@/context/StoreContext';
 import { uploadImage } from '@/lib/db';
@@ -37,7 +38,9 @@ export default function CategoriesManager({
   const [selectedParentId, setSelectedParentId] = useState('');
   const [newCategoryName, setNewCategoryName] = useState('');
   const [newCategoryImageUrl, setNewCategoryImageUrl] = useState('');
+  const [newCategorySizeChartUrl, setNewCategorySizeChartUrl] = useState('');
   const [isUploadingNewImage, setIsUploadingNewImage] = useState(false);
+  const [isUploadingNewSizeChart, setIsUploadingNewSizeChart] = useState(false);
   const [bulkSubcategoryInput, setBulkSubcategoryInput] = useState('');
   const [categorySearchQuery, setCategorySearchQuery] = useState('');
 
@@ -48,8 +51,10 @@ export default function CategoriesManager({
     parent_id?: string | null;
     sort_order: number;
     image_url?: string | null;
+    size_chart_url?: string | null;
   } | null>(null);
   const [isUploadingEditImage, setIsUploadingEditImage] = useState(false);
+  const [isUploadingEditSizeChart, setIsUploadingEditSizeChart] = useState(false);
 
   // Drag and drop tracking
   const [draggedCategoryId, setDraggedCategoryId] = useState<string | null>(null);
@@ -81,11 +86,13 @@ export default function CategoriesManager({
         parent_id: null,
         sort_order: 0,
         image_url: newCategoryImageUrl.trim() || null,
+        size_chart_url: newCategorySizeChartUrl.trim() || null,
       } as Partial<Category>);
       if (error) throw error;
       setSuccessMsg(`Parent department "${newCategoryName.trim()}" created!`);
       setNewCategoryName('');
       setNewCategoryImageUrl('');
+      setNewCategorySizeChartUrl('');
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to add parent category. Names must be unique.');
     } finally {
@@ -135,27 +142,35 @@ export default function CategoriesManager({
     }
   };
 
-  const handleCategoryImageUpload = async (
+  const handleCategoryMediaUpload = async (
     file: File | undefined,
-    mode: 'new' | 'edit'
+    mode: 'new' | 'edit',
+    field: 'image_url' | 'size_chart_url' = 'image_url'
   ) => {
     if (!file) return;
     setErrorMsg('');
-    try {
-      if (mode === 'new') setIsUploadingNewImage(true);
-      else setIsUploadingEditImage(true);
+    const setLoading =
+      mode === 'new'
+        ? field === 'image_url'
+          ? setIsUploadingNewImage
+          : setIsUploadingNewSizeChart
+        : field === 'image_url'
+          ? setIsUploadingEditImage
+          : setIsUploadingEditSizeChart;
 
+    try {
+      setLoading(true);
       const url = await uploadImage('banner-images', file);
       if (mode === 'new') {
-        setNewCategoryImageUrl(url);
+        if (field === 'image_url') setNewCategoryImageUrl(url);
+        else setNewCategorySizeChartUrl(url);
       } else {
-        setEditingCategory((prev) => (prev ? { ...prev, image_url: url } : prev));
+        setEditingCategory((prev) => (prev ? { ...prev, [field]: url } : prev));
       }
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Failed to upload category image.');
+      setErrorMsg(err?.message || 'Failed to upload image.');
     } finally {
-      if (mode === 'new') setIsUploadingNewImage(false);
-      else setIsUploadingEditImage(false);
+      setLoading(false);
     }
   };
 
@@ -174,6 +189,7 @@ export default function CategoriesManager({
         parent_id: editingCategory.parent_id || null,
         sort_order: editingCategory.sort_order,
         image_url: editingCategory.image_url?.trim() || null,
+        size_chart_url: editingCategory.size_chart_url?.trim() || null,
       });
       if (error) throw error;
       setSuccessMsg('Category updated successfully!');
@@ -377,7 +393,7 @@ export default function CategoriesManager({
           />
           <button
             type="submit"
-            disabled={isUpdating === categoryId || isUploadingEditImage}
+            disabled={isUpdating === categoryId || isUploadingEditImage || isUploadingEditSizeChart}
             className="p-1 px-2 bg-brand-brown text-white rounded text-[9px] cursor-pointer shrink-0 h-7 flex items-center justify-center disabled:opacity-50"
             title="Save Category"
           >
@@ -439,7 +455,7 @@ export default function CategoriesManager({
               className="hidden"
               disabled={isUploadingEditImage}
               onChange={(e) => {
-                handleCategoryImageUpload(e.target.files?.[0], 'edit');
+                handleCategoryMediaUpload(e.target.files?.[0], 'edit', 'image_url');
                 e.target.value = '';
               }}
             />
@@ -450,6 +466,66 @@ export default function CategoriesManager({
               onClick={() => setEditingCategory({ ...editingCategory, image_url: '' })}
               className="p-1 h-7 border border-red-200 text-red-600 hover:bg-red-50 rounded text-[9px] cursor-pointer shrink-0 flex items-center justify-center"
               title="Remove image"
+            >
+              <X className="w-3 h-3" />
+            </button>
+          )}
+        </div>
+
+        {/* Category Size Chart URL & Upload */}
+        <div className="flex items-center gap-2 pt-0.5">
+          <div className="w-8 h-8 rounded border border-brand-cream-dark bg-brand-cream/10 overflow-hidden shrink-0 flex items-center justify-center" title="Size Chart">
+            {editingCategory.size_chart_url ? (
+              /* eslint-disable-next-line @next/next/no-img-element */
+              <img
+                src={editingCategory.size_chart_url}
+                alt={`${editingCategory.name} size chart`}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <Ruler className="w-3.5 h-3.5 text-brand-dark/35" />
+            )}
+          </div>
+          <input
+            type="url"
+            value={editingCategory.size_chart_url || ''}
+            onChange={(e) =>
+              setEditingCategory({
+                ...editingCategory,
+                size_chart_url: e.target.value,
+              })
+            }
+            placeholder="Size chart image URL (applies to all products)"
+            className={inputCls + ' h-7 text-[10px] flex-1'}
+          />
+          <label
+            className={`px-2 h-7 border border-brand-brown text-brand-brown hover:bg-brand-cream/15 rounded text-[9px] font-bold uppercase tracking-wider flex items-center gap-1 cursor-pointer shrink-0 ${
+              isUploadingEditSizeChart ? 'opacity-50 pointer-events-none' : ''
+            }`}
+          >
+            {isUploadingEditSizeChart ? (
+              <div className="w-3 h-3 rounded-full border border-brand-brown border-t-transparent animate-spin" />
+            ) : (
+              <Upload className="w-3 h-3" />
+            )}
+            <span>{isUploadingEditSizeChart ? '...' : 'Chart'}</span>
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              disabled={isUploadingEditSizeChart}
+              onChange={(e) => {
+                handleCategoryMediaUpload(e.target.files?.[0], 'edit', 'size_chart_url');
+                e.target.value = '';
+              }}
+            />
+          </label>
+          {editingCategory.size_chart_url && (
+            <button
+              type="button"
+              onClick={() => setEditingCategory({ ...editingCategory, size_chart_url: '' })}
+              className="p-1 h-7 border border-red-200 text-red-600 hover:bg-red-50 rounded text-[9px] cursor-pointer shrink-0 flex items-center justify-center"
+              title="Remove size chart"
             >
               <X className="w-3 h-3" />
             </button>
@@ -590,7 +666,7 @@ export default function CategoriesManager({
                       className="hidden"
                       disabled={isUploadingNewImage || isCreatingParent}
                       onChange={(e) => {
-                        handleCategoryImageUpload(e.target.files?.[0], 'new');
+                        handleCategoryMediaUpload(e.target.files?.[0], 'new', 'image_url');
                         e.target.value = '';
                       }}
                     />
@@ -601,6 +677,64 @@ export default function CategoriesManager({
                       onClick={() => setNewCategoryImageUrl('')}
                       className="p-1.5 h-9 border border-red-200 text-red-600 hover:bg-red-50 rounded cursor-pointer shrink-0"
                       title="Clear image"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-col">
+                <label className={labelCls}>Category Size Chart (Optional · Shared Across Products)</label>
+                <div className="flex items-center gap-2">
+                  <div className="w-9 h-9 rounded border border-brand-cream-dark bg-brand-cream/10 overflow-hidden shrink-0 flex items-center justify-center">
+                    {newCategorySizeChartUrl ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={newCategorySizeChartUrl}
+                        alt="Size chart preview"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Ruler className="w-4 h-4 text-brand-dark/30" />
+                    )}
+                  </div>
+                  <input
+                    type="url"
+                    disabled={isCreatingParent}
+                    value={newCategorySizeChartUrl}
+                    onChange={(e) => setNewCategorySizeChartUrl(e.target.value)}
+                    placeholder="Paste size chart URL or upload"
+                    className={inputCls + ' h-9 text-[11px] flex-1'}
+                  />
+                  <label
+                    className={`px-2.5 h-9 border border-brand-brown text-brand-brown hover:bg-brand-cream/15 rounded text-[9px] font-bold uppercase tracking-wider flex items-center gap-1 cursor-pointer shrink-0 ${
+                      isUploadingNewSizeChart ? 'opacity-50 pointer-events-none' : ''
+                    }`}
+                  >
+                    {isUploadingNewSizeChart ? (
+                      <div className="w-3 h-3 rounded-full border border-brand-brown border-t-transparent animate-spin" />
+                    ) : (
+                      <Upload className="w-3.5 h-3.5" />
+                    )}
+                    <span>{isUploadingNewSizeChart ? '...' : 'Upload'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      disabled={isUploadingNewSizeChart || isCreatingParent}
+                      onChange={(e) => {
+                        handleCategoryMediaUpload(e.target.files?.[0], 'new', 'size_chart_url');
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  {newCategorySizeChartUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setNewCategorySizeChartUrl('')}
+                      className="p-1.5 h-9 border border-red-200 text-red-600 hover:bg-red-50 rounded cursor-pointer shrink-0"
+                      title="Clear size chart"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -723,6 +857,7 @@ export default function CategoriesManager({
                                 parent_id: null,
                                 sort_order: parent.sort_order ?? 0,
                                 image_url: parent.image_url || '',
+                                size_chart_url: parent.size_chart_url || '',
                               })
                             }
                             className="p-1 border border-brand-cream-dark/60 text-brand-dark/40 hover:text-brand-brown rounded hover:bg-brand-cream/10 cursor-pointer"
@@ -899,6 +1034,7 @@ export default function CategoriesManager({
                                       parent_id: child.parent_id,
                                       sort_order: child.sort_order ?? 0,
                                       image_url: child.image_url || '',
+                                      size_chart_url: child.size_chart_url || '',
                                     })
                                   }
                                   className="p-1 text-brand-dark/35 hover:text-brand-brown transition-colors cursor-pointer"

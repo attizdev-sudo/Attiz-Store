@@ -81,6 +81,10 @@ function ProgressBarInner() {
       const anchor = target?.closest('a') as HTMLAnchorElement | null;
       if (!anchor) return;
 
+      // Ignore clicks on interactive buttons nested inside a link (e.g., Quick Add, Wishlist)
+      const innerButton = target?.closest('button, [role="button"]');
+      if (innerButton && anchor.contains(innerButton)) return;
+
       const href = anchor.getAttribute('href');
       const targetAttr = anchor.getAttribute('target');
 
