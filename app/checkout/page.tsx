@@ -109,7 +109,8 @@ export default function CheckoutPage() {
 
   // Payment State (Default & recommend Full Online UPI/Cards)
   const [paymentMethod, setPaymentMethod] = useState<'Partial_COD' | 'Online'>('Online');
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [checkoutStage, setCheckoutStage] = useState<'idle' | 'opening' | 'verifying'>('idle');
+  const isSubmitting = checkoutStage !== 'idle';
   const [checkoutError, setCheckoutError] = useState('');
   const [orderSuccess, setOrderSuccess] = useState<{ orderNumber: string } | null>(null);
 
@@ -367,7 +368,7 @@ export default function CheckoutPage() {
       return;
     }
 
-    setIsSubmitting(true);
+    setCheckoutStage('opening');
     const cleanPhone = addressForm.phone.trim();
 
     const basePayload = {
@@ -412,7 +413,7 @@ export default function CheckoutPage() {
 
       const scriptLoaded = await loadRazorpayScript();
       if (!scriptLoaded) {
-        setIsSubmitting(false);
+        setCheckoutStage('idle');
         setCheckoutError('Unable to load payment window. Check your connection.');
         return;
       }
@@ -428,7 +429,7 @@ export default function CheckoutPage() {
 
       const createRzpJson = await createRzpRes.json();
       if (!createRzpRes.ok || !createRzpJson.razorpayOrderId) {
-        setIsSubmitting(false);
+        setCheckoutStage('idle');
         setCheckoutError(createRzpJson.error || 'Failed to initiate payment.');
         return;
       }
@@ -449,7 +450,7 @@ export default function CheckoutPage() {
         },
         theme: { color: '#0B1215' },
         handler: async function (response: any) {
-          setIsSubmitting(true);
+          setCheckoutStage('verifying');
           try {
             const verifyRes = await fetch('/api/razorpay/verify', {
               method: 'POST',
@@ -467,7 +468,7 @@ export default function CheckoutPage() {
             });
 
             const verifyJson = await verifyRes.json();
-            setIsSubmitting(false);
+            setCheckoutStage('idle');
 
             if (!verifyRes.ok) {
               setCheckoutError(
@@ -484,20 +485,20 @@ export default function CheckoutPage() {
               router.push('/orders');
             }, 2200);
           } catch {
-            setIsSubmitting(false);
+            setCheckoutStage('idle');
             setCheckoutError('Error verifying payment. Please contact customer support.');
           }
         },
         modal: {
           ondismiss: function () {
-            setIsSubmitting(false);
+            setCheckoutStage('idle');
           },
         },
       };
 
       const razorpayWindow = new (window as any).Razorpay(options);
       razorpayWindow.on('payment.failed', function (failureData: any) {
-        setIsSubmitting(false);
+        setCheckoutStage('idle');
         setCheckoutError(
           failureData.error?.description || 'Payment failed or cancelled. Please try again.'
         );
@@ -505,7 +506,7 @@ export default function CheckoutPage() {
 
       razorpayWindow.open();
     } catch (err: any) {
-      setIsSubmitting(false);
+      setCheckoutStage('idle');
       setCheckoutError(err?.message || 'An error occurred launching payment.');
     }
   };
@@ -1225,7 +1226,11 @@ export default function CheckoutPage() {
                 {isSubmitting ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Opening Razorpay...</span>
+                    <span>
+                      {checkoutStage === 'verifying'
+                        ? 'Payment Received · Confirming Order...'
+                        : 'Opening Razorpay...'}
+                    </span>
                   </>
                 ) : (
                   <span>

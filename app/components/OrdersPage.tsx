@@ -227,54 +227,75 @@ export default function OrdersPage() {
                     </div>
                   </div>
 
-                  {/* Order Items List in this Card */}
-                  <div className="divide-y divide-black/5">
-                    {rawItems.map((item: CartItem, idx: number) => {
-                      const itemImg =
-                        item.image && item.image !== '/placeholder.png' ? item.image : DEFAULT_IMAGE;
-                      const colorVal = item.color || item.selectedColor;
+                  {/* Single Summary Row per Order */}
+                  {(() => {
+                    const firstItem: CartItem | undefined = rawItems[0];
+                    const itemImg =
+                      firstItem?.image && firstItem.image !== '/placeholder.png'
+                        ? firstItem.image
+                        : DEFAULT_IMAGE;
+                    const totalUnits = rawItems.reduce(
+                      (sum: number, it: CartItem) => sum + (Number(it.quantity) || 1),
+                      0
+                    );
+                    const extraCount = Math.max(0, rawItems.length - 1);
+                    const colorVal = firstItem?.color || firstItem?.selectedColor;
+                    const orderTotal = Number(order.total_price || 0);
 
-                      return (
-                        <div
-                          key={`${order.id}-${item.id || idx}`}
-                          onClick={() => handleOpenOrder(order.id)}
-                          tabIndex={0}
-                          role="button"
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              handleOpenOrder(order.id);
-                            }
-                          }}
-                          className="p-3.5 sm:p-4 hover:bg-black/[0.02] transition-colors cursor-pointer group flex items-start space-x-3 sm:space-x-4"
-                        >
-                          {/* Product Thumbnail */}
-                          <div className="relative w-14 h-16 sm:w-16 sm:h-20 bg-[#FAF8F5] border border-black/10 shrink-0 overflow-hidden group-hover:scale-105 transition-transform flex items-center justify-center">
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={itemImg}
-                              alt={item.title}
-                              className="w-full h-full object-cover object-center"
-                              onError={(e) => {
-                                e.currentTarget.src = DEFAULT_IMAGE;
-                              }}
-                            />
+                    return (
+                      <div
+                        onClick={() => handleOpenOrder(order.id)}
+                        tabIndex={0}
+                        role="button"
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleOpenOrder(order.id);
+                          }
+                        }}
+                        className="p-3.5 sm:p-4 hover:bg-black/[0.02] transition-colors cursor-pointer group flex items-center gap-3 sm:gap-4"
+                      >
+                        {/* Primary Product Thumbnail (+N badge if multi-item) */}
+                        <div className="relative w-14 h-16 sm:w-16 sm:h-20 bg-[#FAF8F5] border border-black/10 shrink-0 overflow-hidden flex items-center justify-center">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={itemImg}
+                            alt={firstItem?.title || `Order ${order.order_number || ''}`}
+                            className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform"
+                            onError={(e) => {
+                              e.currentTarget.src = DEFAULT_IMAGE;
+                            }}
+                          />
+                          {extraCount > 0 && (
+                            <span className="absolute bottom-1 right-1 bg-black text-[#FFCB05] attiz-mono text-[9px] font-black px-1.5 py-0.5 leading-none">
+                              +{extraCount}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Order Summary Details */}
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <h3 className="attiz-mono text-xs sm:text-sm font-bold text-black uppercase group-hover:text-[#E63B2E] transition-colors truncate">
+                                {firstItem?.title || `Order #${order.order_number || order.id.slice(0, 8)}`}
+                              </h3>
+                              {extraCount > 0 && (
+                                <p className="attiz-mono text-[10px] text-black/65 uppercase truncate mt-0.5">
+                                  + {extraCount} more {extraCount === 1 ? 'item' : 'items'} ({totalUnits} total units)
+                                </p>
+                              )}
+                            </div>
+                            <span className="attiz-mono text-xs sm:text-sm font-bold text-black shrink-0">
+                              ₹{orderTotal.toLocaleString('en-IN')}
+                            </span>
                           </div>
 
-                          {/* Item Details */}
-                          <div className="min-w-0 flex-1 space-y-1.5">
-                            <div className="flex items-start justify-between gap-2">
-                              <h3 className="attiz-mono text-xs sm:text-sm font-bold text-black uppercase group-hover:text-[#E63B2E] transition-colors truncate flex-1">
-                                {item.title}
-                              </h3>
-                              <span className="attiz-mono text-xs sm:text-sm font-bold text-black shrink-0">
-                                ₹{((item.price || 0) * (item.quantity || 1)).toLocaleString('en-IN')}
-                              </span>
-                            </div>
-
+                          {extraCount === 0 && firstItem ? (
                             <div className="flex flex-wrap items-center gap-1.5 text-[10px] attiz-mono text-black/70">
-                              {item.selectedSize && (
+                              {firstItem.selectedSize && (
                                 <span className="bg-black text-white px-1.5 py-0.5 font-bold uppercase">
-                                  Size: {item.selectedSize}
+                                  Size: {firstItem.selectedSize}
                                 </span>
                               )}
                               {colorVal && (
@@ -282,39 +303,39 @@ export default function OrdersPage() {
                                   Color: {colorVal}
                                 </span>
                               )}
-                              <span className="font-semibold text-black/70">Qty: {item.quantity}</span>
+                              <span className="font-semibold text-black/70">Qty: {firstItem.quantity}</span>
                             </div>
+                          ) : null}
 
-                            {/* Status Indicator */}
-                            <div className="flex items-center space-x-1.5 text-[11px] attiz-mono uppercase pt-0.5">
-                              <span
-                                className={`w-2 h-2 rounded-full shrink-0 ${
-                                  isCancelled
-                                    ? 'bg-red-600'
-                                    : isDelivered
-                                    ? 'bg-green-600'
-                                    : 'bg-[#E63B2E] animate-pulse'
-                                }`}
-                              />
-                              <span
-                                className={`font-bold ${
-                                  isCancelled
-                                    ? 'text-red-600'
-                                    : isDelivered
-                                    ? 'text-green-700'
-                                    : 'text-[#E63B2E]'
-                                }`}
-                              >
-                                {order.status || 'Order Placed'}
-                              </span>
-                            </div>
+                          {/* Single Status Indicator */}
+                          <div className="flex items-center space-x-1.5 text-[11px] attiz-mono uppercase pt-0.5">
+                            <span
+                              className={`w-2 h-2 rounded-full shrink-0 ${
+                                isCancelled
+                                  ? 'bg-red-600'
+                                  : isDelivered
+                                  ? 'bg-green-600'
+                                  : 'bg-[#E63B2E] animate-pulse'
+                              }`}
+                            />
+                            <span
+                              className={`font-bold ${
+                                isCancelled
+                                  ? 'text-red-600'
+                                  : isDelivered
+                                  ? 'text-green-700'
+                                  : 'text-[#E63B2E]'
+                              }`}
+                            >
+                              {order.status || 'Confirmed'}
+                            </span>
                           </div>
-
-                          <ChevronRight className="w-4 h-4 text-black/40 group-hover:text-black group-hover:translate-x-0.5 transition-all self-center shrink-0" />
                         </div>
-                      );
-                    })}
-                  </div>
+
+                        <ChevronRight className="w-4 h-4 text-black/40 group-hover:text-black group-hover:translate-x-0.5 transition-all shrink-0" />
+                      </div>
+                    );
+                  })()}
 
                   {/* Card Footer Bar: Expected Delivery & Direct Link to Details */}
                   <div className="bg-[#FAF8F5] border-t border-black/10 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 attiz-mono text-xs uppercase">

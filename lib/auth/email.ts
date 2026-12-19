@@ -1,9 +1,9 @@
 import { Resend } from 'resend';
-
 // NOTE: Resend is instantiated lazily inside each function so that
 // process.env is read at request time (runtime), not at module load (build time).
 const FROM_EMAIL = () => process.env.RESEND_FROM_EMAIL || 'no-reply@attiz.in';
 const APP_URL = () => process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+
 
 // ──────────────────────────────────────────────────────────────────────────────
 // HTML Email Template — Verification
@@ -255,25 +255,30 @@ export interface NewOrderNotificationPayload {
   }>;
 }
 
-export async function sendNewOrderNotificationEmail(
-  payload: NewOrderNotificationPayload
-): Promise<void> {
-  if (!process.env.RESEND_API_KEY) {
-    console.warn('RESEND_API_KEY not configured — skipping team@attiz.in order notification.');
-    return;
+function buildOrderEmailHtml(
+  payload: NewOrderNotificationPayload,
+  options: {
+    badge: string;
+    heading: string;
+    intro: string;
+    ctaLabel: string;
+    ctaUrl: string;
+    includeSku?: boolean;
   }
-
-  const recipient = process.env.ORDER_NOTIFICATION_EMAIL || 'team@attiz.in';
-  const resend = new Resend(process.env.RESEND_API_KEY);
-  const adminUrl = `${APP_URL()}/admin`;
+): string {
   const year = new Date().getFullYear();
-
   const itemsRows = payload.items
     .map((item) => {
-      const variantLabel = [item.size ? `Size: ${escapeHtml(item.size)}` : '', item.color ? `Color: ${escapeHtml(item.color)}` : '']
+      const variantLabel = [
+        item.size ? `Size: ${escapeHtml(item.size)}` : '',
+        item.color ? `Color: ${escapeHtml(item.color)}` : '',
+      ]
         .filter(Boolean)
         .join(' · ');
-      const skuLine = item.sku ? `<div style="font-size:10px;color:#777;">SKU: ${escapeHtml(item.sku)}</div>` : '';
+      const skuLine =
+        options.includeSku && item.sku
+          ? `<div style="font-size:10px;color:#777;">SKU: ${escapeHtml(item.sku)}</div>`
+          : '';
       return `<tr>
         <td style="padding:10px 8px;border-bottom:1px solid #eee;font-size:12px;color:#111;">
           <strong>${escapeHtml(item.title)}</strong>
@@ -288,12 +293,12 @@ export async function sendNewOrderNotificationEmail(
 
   const balanceDue = Math.max(0, Math.round(payload.totalPrice - payload.paidAmount));
 
-  const html = `<!DOCTYPE html>
+  return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
-  <title>New Order #${escapeHtml(payload.orderNumber)}</title>
+  <title>${escapeHtml(options.heading)}</title>
 </head>
 <body style="margin:0;padding:0;background:#FAF8F5;font-family:Arial,sans-serif;">
   <table width="100%" cellpadding="0" cellspacing="0" style="background:#FAF8F5;padding:32px 16px;">
@@ -309,7 +314,7 @@ export async function sendNewOrderNotificationEmail(
                   </td>
                   <td align="right">
                     <span style="background:#FFCB05;color:#111111;font-size:9px;font-weight:800;letter-spacing:0.18em;text-transform:uppercase;padding:4px 10px;display:inline-block;">
-                      NEW ORDER RECEIVED
+                      ${escapeHtml(options.badge)}
                     </span>
                   </td>
                 </tr>
@@ -319,16 +324,19 @@ export async function sendNewOrderNotificationEmail(
           <tr>
             <td style="padding:28px 24px;">
               <h1 style="font-size:20px;font-weight:900;color:#111111;margin:0 0 6px 0;text-transform:uppercase;">
-                Order #${escapeHtml(payload.orderNumber)}
+                ${escapeHtml(options.heading)}
               </h1>
+              <p style="font-size:12px;color:#555555;margin:0 0 12px 0;line-height:1.5;">
+                ${escapeHtml(options.intro)}
+              </p>
               <p style="font-size:12px;color:#555555;margin:0 0 20px 0;">
-                Payment: <strong>${escapeHtml(payload.paymentMode)}</strong> · Paid: <strong>₹${Math.round(payload.paidAmount).toLocaleString('en-IN')}</strong>${balanceDue > 0 ? ` · COD Due: <strong>₹${balanceDue.toLocaleString('en-IN')}</strong>` : ''}
+                Payment: <strong>${escapeHtml(payload.paymentMode)}</strong> · Paid: <strong>₹${Math.round(payload.paidAmount).toLocaleString('en-IN')}</strong>${balanceDue > 0 ? ` · Balance on Delivery (COD): <strong>₹${balanceDue.toLocaleString('en-IN')}</strong>` : ''}
               </p>
 
               <table width="100%" cellpadding="0" cellspacing="0" style="background:#FAF8F5;border:1px solid #ddd;padding:12px;margin-bottom:20px;">
                 <tr>
                   <td style="padding:12px;font-size:12px;color:#222;line-height:1.6;">
-                    <div style="font-size:10px;font-weight:800;letter-spacing:0.15em;text-transform:uppercase;color:#777;margin-bottom:4px;">Customer &amp; Shipping</div>
+                    <div style="font-size:10px;font-weight:800;letter-spacing:0.15em;text-transform:uppercase;color:#777;margin-bottom:4px;">Delivery Details</div>
                     <strong>${escapeHtml(payload.customerName)}</strong><br/>
                     Phone: ${escapeHtml(payload.customerPhone)}${payload.customerEmail ? ` · Email: ${escapeHtml(payload.customerEmail)}` : ''}<br/>
                     ${escapeHtml(payload.shippingAddress)}
@@ -365,9 +373,9 @@ export async function sendNewOrderNotificationEmail(
               <table cellpadding="0" cellspacing="0">
                 <tr>
                   <td>
-                    <a href="${escapeHtml(adminUrl)}"
+                    <a href="${escapeHtml(options.ctaUrl)}"
                        style="display:inline-block;background:#111111;color:#FFCB05;font-size:11px;font-weight:800;letter-spacing:0.18em;text-transform:uppercase;text-decoration:none;padding:12px 24px;border:2px solid #111111;">
-                      VIEW IN ADMIN PANEL
+                      ${escapeHtml(options.ctaLabel)}
                     </a>
                   </td>
                 </tr>
@@ -377,7 +385,7 @@ export async function sendNewOrderNotificationEmail(
           <tr>
             <td style="background:#F5F5F5;border-top:1px solid #E5E5E5;padding:12px 24px;text-align:center;">
               <p style="font-size:10px;color:#999999;margin:0;letter-spacing:0.1em;text-transform:uppercase;">
-                &copy; ${year} ATTIZ · Order ID: ${escapeHtml(payload.orderId)}
+                &copy; ${year} ATTIZ · Support: support@attiz.in
               </p>
             </td>
           </tr>
@@ -387,11 +395,60 @@ export async function sendNewOrderNotificationEmail(
   </table>
 </body>
 </html>`;
+}
+
+export async function sendNewOrderNotificationEmail(
+  payload: NewOrderNotificationPayload
+): Promise<void> {
+  if (!process.env.RESEND_API_KEY) {
+    console.warn('RESEND_API_KEY not configured — skipping team@attiz.in order notification.');
+    return;
+  }
+
+  const recipient = process.env.ORDER_NOTIFICATION_EMAIL || 'team@attiz.in';
+  const resend = new Resend(process.env.RESEND_API_KEY);
+  const html = buildOrderEmailHtml(payload, {
+    badge: 'NEW ORDER RECEIVED',
+    heading: `Order #${payload.orderNumber}`,
+    intro: `A new order has been placed by ${payload.customerName}.`,
+    ctaLabel: 'VIEW IN ADMIN PANEL',
+    ctaUrl: `${APP_URL()}/admin`,
+    includeSku: true,
+  });
 
   const { error } = await resend.emails.send({
     from: `ATTIZ Orders <${FROM_EMAIL()}>`,
     to: recipient,
     subject: `New Order #${payload.orderNumber} — ₹${Math.round(payload.totalPrice).toLocaleString('en-IN')} (${payload.customerName})`,
+    html,
+  });
+
+  if (error) {
+    throw new Error(`Resend API error: ${JSON.stringify(error)}`);
+  }
+}
+
+export async function sendCustomerOrderConfirmationEmail(
+  payload: NewOrderNotificationPayload
+): Promise<void> {
+  if (!process.env.RESEND_API_KEY || !payload.customerEmail) {
+    return;
+  }
+
+  const resend = new Resend(process.env.RESEND_API_KEY);
+  const html = buildOrderEmailHtml(payload, {
+    badge: 'ORDER CONFIRMED',
+    heading: `Thank you, ${payload.customerName}!`,
+    intro: `Your ATTIZ order #${payload.orderNumber} is confirmed. We'll notify you as soon as it ships.`,
+    ctaLabel: 'VIEW YOUR ORDER',
+    ctaUrl: `${APP_URL()}/orders/${payload.orderId}`,
+    includeSku: false,
+  });
+
+  const { error } = await resend.emails.send({
+    from: `ATTIZ <${FROM_EMAIL()}>`,
+    to: payload.customerEmail,
+    subject: `Order Confirmed #${payload.orderNumber} — ATTIZ`,
     html,
   });
 
