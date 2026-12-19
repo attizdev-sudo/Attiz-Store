@@ -1,10 +1,11 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { cookies } from 'next/headers';
 import { supabase } from '@/lib/db';
 import { validateSession } from '@/lib/auth/session';
 import { getRazorpayInstance, verifyRazorpaySignature } from '@/lib/razorpay';
 import { calculateServerCartPricing } from '@/lib/pricing';
 import { dispatchOrderToShippingProvider } from '@/lib/ekart';
+import { sendNewOrderNotificationEmail } from '@/lib/auth/email';
 
 interface VerifyBody {
   razorpayOrderId: string;
@@ -326,6 +327,38 @@ export async function POST(request: Request) {
   } catch (shipErr) {
     console.error('Shipping auto-dispatch error (non-fatal):', shipErr);
   }
+
+  // 10. SEND TEAM ORDER NOTIFICATION EMAIL IN BACKGROUND (0ms impact on checkout response)
+  after(async () => {
+    try {
+      await sendNewOrderNotificationEmail({
+        orderId,
+        orderNumber: orderData.order_number || orderId,
+        customerName: recipientName,
+        customerEmail: user.email || undefined,
+        customerPhone: shippingPhone,
+        shippingAddress: [address1, address2, city, state, postalCode, country].filter(Boolean).join(', '),
+        paymentMode: isPartialCod ? `Partial COD (${partial_cod_payment_mode || 'online'})` : '100% Online (Razorpay)',
+        paidAmount: verifiedPaidAmount,
+        totalPrice,
+        subtotal: finalSubtotal,
+        discount: finalDiscount,
+        tax: finalTax,
+        shippingProvider: shippingDispatchResult.provider,
+        items: finalOrderItems.map((oi) => ({
+          title: oi.product_title,
+          size: oi.size || null,
+          color: oi.color || null,
+          sku: oi.sku || null,
+          quantity: oi.quantity,
+          unitPrice: oi.unit_price,
+          subtotal: oi.subtotal,
+        })),
+      });
+    } catch (emailErr) {
+      console.error('Team order notification email error (non-fatal):', emailErr);
+    }
+  });
 
   return NextResponse.json(
     {

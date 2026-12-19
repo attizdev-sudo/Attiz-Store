@@ -13,9 +13,9 @@ export default function QuoteSection() {
 
           {/* Quote Content Right */}
           <div className="md:col-span-9 bg-white p-5 sm:p-8 md:p-10 relative flex flex-col justify-center text-center md:text-left">
-            <h3 className="attiz-display text-lg sm:text-2xl md:text-3xl font-bold text-black tracking-wide uppercase mb-2 md:mb-4 leading-snug">
+            <h2 className="attiz-display text-lg sm:text-2xl md:text-3xl font-bold text-black tracking-wide uppercase mb-2 md:mb-4 leading-snug">
               WE DON'T FOLLOW TRENDS. WE CREATE THEM.
-            </h3>
+            </h2>
             <p className="attiz-body text-[11px] sm:text-xs md:text-sm leading-relaxed text-black/90 tracking-wider text-center md:text-left max-w-2xl font-light">
               Every ATTIZ piece is designed with purpose, crafted with premium fabrics, and finished with uncompromising attention to detail. More than clothing, it's confidence you wear—built for those who choose authenticity over approval.
             </p>

@@ -76,7 +76,9 @@ export default function CartDrawer() {
   return (
     <div
       aria-hidden={!isCartOpen}
-      className="fixed inset-0 z-[9980] lg:z-[10000] overflow-hidden pointer-events-none"
+      className={`fixed inset-0 z-[9980] lg:z-[10000] overflow-hidden pointer-events-none ${
+        isCartOpen ? 'visible' : 'invisible'
+      }`}
     >
       {/* Backdrop — mobile/tablet only so PC users can keep browsing & clicking freely */}
       <div
