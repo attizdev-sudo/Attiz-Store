@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -145,10 +146,17 @@ export default function Footer() {
           {/* Col 1: Brand, Private List Newsletter & Socials */}
           <div className="col-span-2 md:col-span-3 lg:col-span-4 lg:pr-8 lg:border-r lg:border-white/10 space-y-4">
             <div>
-              <span className="attiz-display text-2xl tracking-[0.06em] uppercase text-[#FAF8F5] block leading-none">
-                ATTIZ®
-              </span>
-              <span className="attiz-mono text-[9px] tracking-[0.25em] text-[#FAF8F5]/50 uppercase block mt-1">
+              <Link href="/" className="inline-block">
+                <Image
+                  src="/ATTIZ.png"
+                  alt="ATTIZ Logo"
+                  width={120}
+                  height={48}
+                  style={{ width: 'auto', height: '2.25rem', aspectRatio: '120 / 48' }}
+                  className="object-contain"
+                />
+              </Link>
+              <span className="attiz-mono text-[9px] tracking-[0.25em] text-[#FAF8F5]/50 uppercase block mt-1.5">
                 Tiruppur · Heavy-GSM Streetwear
               </span>
             </div>

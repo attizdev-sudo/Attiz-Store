@@ -65,6 +65,7 @@ export default function CategoriesManager({
   const [isUpdating, setIsUpdating] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState<string | null>(null);
   const [isReordering, setIsReordering] = useState(false);
+  const [quickUploadingKey, setQuickUploadingKey] = useState<string | null>(null);
 
   // Sequence Mode states
   const [isSequenceMode, setIsSequenceMode] = useState(false);
@@ -171,6 +172,37 @@ export default function CategoriesManager({
       setErrorMsg(err?.message || 'Failed to upload image.');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleQuickMediaUpload = async (
+    cat: Category,
+    field: 'image_url' | 'size_chart_url',
+    file: File | undefined
+  ) => {
+    if (!file) return;
+    const key = `${cat.id}:${field}`;
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      setQuickUploadingKey(key);
+      const url = await uploadImage('banner-images', file);
+      const { error } = await updateCategory(cat.id, {
+        name: cat.name,
+        parent_id: cat.parent_id ?? null,
+        sort_order: cat.sort_order ?? 0,
+        [field]: url,
+      });
+      if (error) throw error;
+      setSuccessMsg(
+        field === 'image_url'
+          ? `Cover image updated for "${cat.name}"!`
+          : `Size chart updated for "${cat.name}"!`
+      );
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to upload and save image.');
+    } finally {
+      setQuickUploadingKey(null);
     }
   };
 
@@ -413,123 +445,133 @@ export default function CategoriesManager({
           </button>
         </div>
 
-        <div className="flex items-center gap-2 pt-0.5">
-          <div className="w-8 h-8 rounded border border-brand-cream-dark bg-brand-cream/10 overflow-hidden shrink-0 flex items-center justify-center">
-            {editingCategory.image_url ? (
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img
-                src={editingCategory.image_url}
-                alt={editingCategory.name}
-                className="w-full h-full object-cover object-top"
+        <div className="space-y-1 pt-1">
+          <span className="text-[8px] font-bold uppercase tracking-widest text-brand-dark/50 block">
+            Cover Image
+          </span>
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded border border-brand-cream-dark bg-brand-cream/10 overflow-hidden shrink-0 flex items-center justify-center">
+              {editingCategory.image_url ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={editingCategory.image_url}
+                  alt={editingCategory.name}
+                  className="w-full h-full object-cover object-top"
+                />
+              ) : (
+                <ImageIcon className="w-3.5 h-3.5 text-brand-dark/30" />
+              )}
+            </div>
+            <input
+              type="url"
+              value={editingCategory.image_url || ''}
+              onChange={(e) =>
+                setEditingCategory({
+                  ...editingCategory,
+                  image_url: e.target.value,
+                })
+              }
+              placeholder="Cover image URL (optional)"
+              className={inputCls + ' h-7 text-[10px] flex-1'}
+            />
+            <label
+              className={`px-2 h-7 border border-brand-brown text-brand-brown hover:bg-brand-cream/15 rounded text-[9px] font-bold uppercase tracking-wider flex items-center gap-1 cursor-pointer shrink-0 ${
+                isUploadingEditImage ? 'opacity-50 pointer-events-none' : ''
+              }`}
+            >
+              {isUploadingEditImage ? (
+                <div className="w-3 h-3 rounded-full border border-brand-brown border-t-transparent animate-spin" />
+              ) : (
+                <Upload className="w-3 h-3" />
+              )}
+              <span>{isUploadingEditImage ? '...' : 'Upload'}</span>
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                disabled={isUploadingEditImage}
+                onChange={(e) => {
+                  handleCategoryMediaUpload(e.target.files?.[0], 'edit', 'image_url');
+                  e.target.value = '';
+                }}
               />
-            ) : (
-              <ImageIcon className="w-3.5 h-3.5 text-brand-dark/30" />
+            </label>
+            {editingCategory.image_url && (
+              <button
+                type="button"
+                onClick={() => setEditingCategory({ ...editingCategory, image_url: '' })}
+                className="p-1 h-7 border border-red-200 text-red-600 hover:bg-red-50 rounded text-[9px] cursor-pointer shrink-0 flex items-center justify-center"
+                title="Remove image"
+              >
+                <X className="w-3 h-3" />
+              </button>
             )}
           </div>
-          <input
-            type="url"
-            value={editingCategory.image_url || ''}
-            onChange={(e) =>
-              setEditingCategory({
-                ...editingCategory,
-                image_url: e.target.value,
-              })
-            }
-            placeholder="Cover image URL (optional)"
-            className={inputCls + ' h-7 text-[10px] flex-1'}
-          />
-          <label
-            className={`px-2 h-7 border border-brand-brown text-brand-brown hover:bg-brand-cream/15 rounded text-[9px] font-bold uppercase tracking-wider flex items-center gap-1 cursor-pointer shrink-0 ${
-              isUploadingEditImage ? 'opacity-50 pointer-events-none' : ''
-            }`}
-          >
-            {isUploadingEditImage ? (
-              <div className="w-3 h-3 rounded-full border border-brand-brown border-t-transparent animate-spin" />
-            ) : (
-              <Upload className="w-3 h-3" />
-            )}
-            <span>{isUploadingEditImage ? '...' : 'Upload'}</span>
-            <input
-              type="file"
-              accept="image/*"
-              className="hidden"
-              disabled={isUploadingEditImage}
-              onChange={(e) => {
-                handleCategoryMediaUpload(e.target.files?.[0], 'edit', 'image_url');
-                e.target.value = '';
-              }}
-            />
-          </label>
-          {editingCategory.image_url && (
-            <button
-              type="button"
-              onClick={() => setEditingCategory({ ...editingCategory, image_url: '' })}
-              className="p-1 h-7 border border-red-200 text-red-600 hover:bg-red-50 rounded text-[9px] cursor-pointer shrink-0 flex items-center justify-center"
-              title="Remove image"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          )}
         </div>
 
         {/* Category Size Chart URL & Upload */}
-        <div className="flex items-center gap-2 pt-0.5">
-          <div className="w-8 h-8 rounded border border-brand-cream-dark bg-brand-cream/10 overflow-hidden shrink-0 flex items-center justify-center" title="Size Chart">
-            {editingCategory.size_chart_url ? (
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img
-                src={editingCategory.size_chart_url}
-                alt={`${editingCategory.name} size chart`}
-                className="w-full h-full object-cover"
+        <div className="space-y-1 pt-0.5">
+          <span className="text-[8px] font-bold uppercase tracking-widest text-brand-dark/50 block">
+            Size Chart (Shared Across Products)
+          </span>
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded border border-brand-cream-dark bg-brand-cream/10 overflow-hidden shrink-0 flex items-center justify-center" title="Size Chart">
+              {editingCategory.size_chart_url ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img
+                  src={editingCategory.size_chart_url}
+                  alt={`${editingCategory.name} size chart`}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <Ruler className="w-3.5 h-3.5 text-brand-dark/35" />
+              )}
+            </div>
+            <input
+              type="url"
+              value={editingCategory.size_chart_url || ''}
+              onChange={(e) =>
+                setEditingCategory({
+                  ...editingCategory,
+                  size_chart_url: e.target.value,
+                })
+              }
+              placeholder="Size chart image URL (applies to all products)"
+              className={inputCls + ' h-7 text-[10px] flex-1'}
+            />
+            <label
+              className={`px-2 h-7 border border-brand-brown text-brand-brown hover:bg-brand-cream/15 rounded text-[9px] font-bold uppercase tracking-wider flex items-center gap-1 cursor-pointer shrink-0 ${
+                isUploadingEditSizeChart ? 'opacity-50 pointer-events-none' : ''
+              }`}
+            >
+              {isUploadingEditSizeChart ? (
+                <div className="w-3 h-3 rounded-full border border-brand-brown border-t-transparent animate-spin" />
+              ) : (
+                <Upload className="w-3 h-3" />
+              )}
+              <span>{isUploadingEditSizeChart ? '...' : 'Upload'}</span>
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                disabled={isUploadingEditSizeChart}
+                onChange={(e) => {
+                  handleCategoryMediaUpload(e.target.files?.[0], 'edit', 'size_chart_url');
+                  e.target.value = '';
+                }}
               />
-            ) : (
-              <Ruler className="w-3.5 h-3.5 text-brand-dark/35" />
+            </label>
+            {editingCategory.size_chart_url && (
+              <button
+                type="button"
+                onClick={() => setEditingCategory({ ...editingCategory, size_chart_url: '' })}
+                className="p-1 h-7 border border-red-200 text-red-600 hover:bg-red-50 rounded text-[9px] cursor-pointer shrink-0 flex items-center justify-center"
+                title="Remove size chart"
+              >
+                <X className="w-3 h-3" />
+              </button>
             )}
           </div>
-          <input
-            type="url"
-            value={editingCategory.size_chart_url || ''}
-            onChange={(e) =>
-              setEditingCategory({
-                ...editingCategory,
-                size_chart_url: e.target.value,
-              })
-            }
-            placeholder="Size chart image URL (applies to all products)"
-            className={inputCls + ' h-7 text-[10px] flex-1'}
-          />
-          <label
-            className={`px-2 h-7 border border-brand-brown text-brand-brown hover:bg-brand-cream/15 rounded text-[9px] font-bold uppercase tracking-wider flex items-center gap-1 cursor-pointer shrink-0 ${
-              isUploadingEditSizeChart ? 'opacity-50 pointer-events-none' : ''
-            }`}
-          >
-            {isUploadingEditSizeChart ? (
-              <div className="w-3 h-3 rounded-full border border-brand-brown border-t-transparent animate-spin" />
-            ) : (
-              <Upload className="w-3 h-3" />
-            )}
-            <span>{isUploadingEditSizeChart ? '...' : 'Chart'}</span>
-            <input
-              type="file"
-              accept="image/*"
-              className="hidden"
-              disabled={isUploadingEditSizeChart}
-              onChange={(e) => {
-                handleCategoryMediaUpload(e.target.files?.[0], 'edit', 'size_chart_url');
-                e.target.value = '';
-              }}
-            />
-          </label>
-          {editingCategory.size_chart_url && (
-            <button
-              type="button"
-              onClick={() => setEditingCategory({ ...editingCategory, size_chart_url: '' })}
-              className="p-1 h-7 border border-red-200 text-red-600 hover:bg-red-50 rounded text-[9px] cursor-pointer shrink-0 flex items-center justify-center"
-              title="Remove size chart"
-            >
-              <X className="w-3 h-3" />
-            </button>
-          )}
         </div>
       </form>
     );
@@ -806,8 +848,13 @@ export default function CategoriesManager({
                             renderInlineEditForm(parent.id)
                           ) : (
                             <div className="flex items-center gap-2.5 min-w-0">
-                              <div className="w-8 h-8 rounded border border-brand-cream-dark/70 bg-brand-cream/10 overflow-hidden shrink-0 flex items-center justify-center">
-                                {parent.image_url ? (
+                              <label
+                                title="Click to upload / change cover image"
+                                className="relative w-9 h-9 rounded border border-brand-cream-dark/70 bg-brand-cream/10 overflow-hidden shrink-0 flex items-center justify-center cursor-pointer group/img"
+                              >
+                                {quickUploadingKey === `${parent.id}:image_url` ? (
+                                  <div className="w-3.5 h-3.5 rounded-full border-2 border-brand-brown border-t-transparent animate-spin" />
+                                ) : parent.image_url ? (
                                   /* eslint-disable-next-line @next/next/no-img-element */
                                   <img
                                     src={parent.image_url}
@@ -817,7 +864,20 @@ export default function CategoriesManager({
                                 ) : (
                                   <ImageIcon className="w-3.5 h-3.5 text-brand-dark/25" />
                                 )}
-                              </div>
+                                <span className="absolute inset-0 bg-black/45 opacity-0 group-hover/img:opacity-100 transition-opacity flex items-center justify-center">
+                                  <Upload className="w-3 h-3 text-white" />
+                                </span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  className="hidden"
+                                  disabled={quickUploadingKey === `${parent.id}:image_url`}
+                                  onChange={(e) => {
+                                    handleQuickMediaUpload(parent, 'image_url', e.target.files?.[0]);
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
                               <div className="flex flex-col flex-1 min-w-0">
                                 <div className="flex items-center gap-1.5 flex-wrap">
                                   <span className="bg-brand-cream-dark/30 text-brand-brown text-[8px] font-extrabold px-1.5 py-0.5 rounded tracking-wider uppercase">
@@ -827,9 +887,36 @@ export default function CategoriesManager({
                                     {parent.name}
                                   </span>
                                 </div>
-                                <span className="text-[8px] text-brand-dark/40 font-bold uppercase tracking-widest mt-0.5">
-                                  {childCount} subcategories linked
-                                </span>
+                                <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                                  <span className="text-[8px] text-brand-dark/40 font-bold uppercase tracking-widest">
+                                    {childCount} subcategories
+                                  </span>
+                                  <label
+                                    title="Click to upload / update size chart"
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider cursor-pointer border transition-colors ${
+                                      parent.size_chart_url
+                                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                                        : 'bg-brand-cream/15 text-brand-brown border-brand-cream-dark hover:bg-brand-cream/30'
+                                    }`}
+                                  >
+                                    {quickUploadingKey === `${parent.id}:size_chart_url` ? (
+                                      <div className="w-2.5 h-2.5 rounded-full border border-current border-t-transparent animate-spin" />
+                                    ) : (
+                                      <Ruler className="w-2.5 h-2.5" />
+                                    )}
+                                    <span>{parent.size_chart_url ? 'Chart ✓' : '+ Chart'}</span>
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      className="hidden"
+                                      disabled={quickUploadingKey === `${parent.id}:size_chart_url`}
+                                      onChange={(e) => {
+                                        handleQuickMediaUpload(parent, 'size_chart_url', e.target.files?.[0]);
+                                        e.target.value = '';
+                                      }}
+                                    />
+                                  </label>
+                                </div>
                               </div>
                             </div>
                           )}
@@ -995,17 +1082,37 @@ export default function CategoriesManager({
                                 {editingCategory?.id === child.id ? (
                                   renderInlineEditForm(child.id)
                                 ) : (
-                                  <div className="flex items-center gap-2 min-w-0">
-                                    {child.image_url && (
-                                      <div className="w-7 h-7 rounded border border-brand-cream-dark/70 overflow-hidden shrink-0">
-                                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <div className="flex items-center gap-2.5 min-w-0">
+                                    <label
+                                      title="Click to upload / change cover image"
+                                      className="relative w-8 h-8 rounded border border-brand-cream-dark/70 bg-brand-cream/10 overflow-hidden shrink-0 flex items-center justify-center cursor-pointer group/img"
+                                    >
+                                      {quickUploadingKey === `${child.id}:image_url` ? (
+                                        <div className="w-3 h-3 rounded-full border-2 border-brand-brown border-t-transparent animate-spin" />
+                                      ) : child.image_url ? (
+                                        /* eslint-disable-next-line @next/next/no-img-element */
                                         <img
                                           src={child.image_url}
                                           alt={child.name}
                                           className="w-full h-full object-cover object-top"
                                         />
-                                      </div>
-                                    )}
+                                      ) : (
+                                        <ImageIcon className="w-3.5 h-3.5 text-brand-dark/25" />
+                                      )}
+                                      <span className="absolute inset-0 bg-black/45 opacity-0 group-hover/img:opacity-100 transition-opacity flex items-center justify-center">
+                                        <Upload className="w-3 h-3 text-white" />
+                                      </span>
+                                      <input
+                                        type="file"
+                                        accept="image/*"
+                                        className="hidden"
+                                        disabled={quickUploadingKey === `${child.id}:image_url`}
+                                        onChange={(e) => {
+                                          handleQuickMediaUpload(child, 'image_url', e.target.files?.[0]);
+                                          e.target.value = '';
+                                        }}
+                                      />
+                                    </label>
                                     <div className="flex flex-col flex-1 min-w-0">
                                       <div className="flex items-center gap-1.5 flex-wrap">
                                         <span className="bg-brand-cream-dark/20 text-brand-dark/60 text-[8px] font-extrabold px-1.5 py-0.5 rounded tracking-wider uppercase">
@@ -1015,9 +1122,36 @@ export default function CategoriesManager({
                                           {child.name}
                                         </span>
                                       </div>
-                                      <span className="text-[8px] text-brand-dark/40 font-bold uppercase tracking-widest mt-0.5">
-                                        {linkedProductCount} garments linked
-                                      </span>
+                                      <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                                        <span className="text-[8px] text-brand-dark/40 font-bold uppercase tracking-widest">
+                                          {linkedProductCount} garments
+                                        </span>
+                                        <label
+                                          title="Click to upload / update size chart"
+                                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[8px] font-bold uppercase tracking-wider cursor-pointer border transition-colors ${
+                                            child.size_chart_url
+                                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                                              : 'bg-brand-cream/15 text-brand-brown border-brand-cream-dark hover:bg-brand-cream/30'
+                                          }`}
+                                        >
+                                          {quickUploadingKey === `${child.id}:size_chart_url` ? (
+                                            <div className="w-2.5 h-2.5 rounded-full border border-current border-t-transparent animate-spin" />
+                                          ) : (
+                                            <Ruler className="w-2.5 h-2.5" />
+                                          )}
+                                          <span>{child.size_chart_url ? 'Chart ✓' : '+ Chart'}</span>
+                                          <input
+                                            type="file"
+                                            accept="image/*"
+                                            className="hidden"
+                                            disabled={quickUploadingKey === `${child.id}:size_chart_url`}
+                                            onChange={(e) => {
+                                              handleQuickMediaUpload(child, 'size_chart_url', e.target.files?.[0]);
+                                              e.target.value = '';
+                                            }}
+                                          />
+                                        </label>
+                                      </div>
                                     </div>
                                   </div>
                                 )}
