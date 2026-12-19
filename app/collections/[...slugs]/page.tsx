@@ -1,10 +1,26 @@
 import type { Metadata } from 'next';
 import { notFound, permanentRedirect } from 'next/navigation';
 import ProductGrid from '@/app/components/ProductGrid';
-import { getCategoryHref, getCollectionByPath } from '@/lib/collections';
+import {
+  getActiveCollectionsCatalog,
+  getCategoryFullPathSegments,
+  getCategoryHref,
+  getCollectionByPath,
+} from '@/lib/collections';
 import { getSiteUrl, SITE_NAME } from '@/lib/site';
 
 export const revalidate = 3600;
+
+export async function generateStaticParams() {
+  try {
+    const { categories } = await getActiveCollectionsCatalog();
+    return categories
+      .map((c) => ({ slugs: getCategoryFullPathSegments(c, categories) }))
+      .filter((entry) => entry.slugs.length > 0);
+  } catch {
+    return [];
+  }
+}
 
 type Props = { params: Promise<{ slugs: string[] }> };
 

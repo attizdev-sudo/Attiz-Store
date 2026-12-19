@@ -1233,7 +1233,7 @@ function ProductDetailsInner({ initialProduct, initialRelatedProducts }: Product
                     className={`w-full py-3 border-[3px] attiz-display text-xs tracking-[0.15em] uppercase transition-all ${isOutOfStock
                       ? 'border-black/15 text-black/30 bg-black/[0.02] cursor-not-allowed'
                       : isAddedToast
-                        ? 'border-black text-white bg-emerald-600 shadow-[3px_3px_0_0_#111111] cursor-pointer'
+                        ? 'border-black text-[#FAF8F5] bg-[#111111] shadow-[1.5px_1.5px_0_0_#111111] cursor-pointer'
                         : 'border-black text-black bg-white shadow-[3px_3px_0_0_#111111] hover:bg-black hover:text-[#FFCB05] hover:shadow-[1.5px_1.5px_0_0_#111111] hover:translate-x-[1.5px] hover:translate-y-[1.5px] cursor-pointer'
                       }`}
                   >
@@ -1590,7 +1590,7 @@ function ProductDetailsInner({ initialProduct, initialRelatedProducts }: Product
                     isOutOfStock
                       ? 'bg-black/5 text-black/35 border-black/15 cursor-not-allowed'
                       : isAddedToast
-                        ? 'bg-emerald-600 text-white'
+                        ? 'bg-[#111111] text-[#FAF8F5]'
                         : 'bg-white text-black'
                   }`}
                 >

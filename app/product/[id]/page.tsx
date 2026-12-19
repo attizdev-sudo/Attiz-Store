@@ -289,6 +289,7 @@ export default async function ProductRoute({ params }: Props) {
               returnPolicyCategory: 'https://schema.org/MerchantReturnFiniteReturnWindow',
               merchantReturnDays: 7,
               returnMethod: 'https://schema.org/ReturnByMail',
+              returnFees: 'https://schema.org/FreeReturn',
             },
           },
         }

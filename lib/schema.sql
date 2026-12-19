@@ -271,6 +271,16 @@ CREATE TABLE public.email_verification_tokens (
   CONSTRAINT email_verification_tokens_pkey PRIMARY KEY (id),
   CONSTRAINT email_verification_tokens_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id)
 );
+CREATE TABLE public.password_reset_tokens (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  user_id uuid NOT NULL,
+  token text NOT NULL UNIQUE,
+  expires_at timestamp with time zone NOT NULL,
+  used_at timestamp with time zone,
+  created_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT password_reset_tokens_pkey PRIMARY KEY (id),
+  CONSTRAINT password_reset_tokens_user_id_fkey FOREIGN KEY (user_id) REFERENCES public.users(id)
+);
 CREATE TABLE public.lookbook_settings (
   id uuid NOT NULL DEFAULT gen_random_uuid(),
   category_id text NOT NULL DEFAULT 'all'::text,

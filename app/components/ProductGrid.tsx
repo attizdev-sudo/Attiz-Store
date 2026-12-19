@@ -744,7 +744,7 @@ function ProductGridInner({
                           {/* Mobile Action Button Trigger */}
                           <button
                             onClick={handleQuickAdd}
-                            className={`lg:hidden w-8 h-8 flex items-center justify-center rounded-none cursor-pointer transition-colors ${addedCardId === cardKey ? 'bg-emerald-600 text-white' : 'bg-black text-white'
+                            className={`lg:hidden w-8 h-8 flex items-center justify-center rounded-none cursor-pointer transition-colors ${addedCardId === cardKey ? 'bg-[#FAF8F5] text-black border border-black' : 'bg-black text-white'
                               }`}
                             aria-label="Add to cart context"
                           >
