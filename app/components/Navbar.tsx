@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
@@ -118,6 +118,49 @@ export default function Navbar() {
 
   const parentCategories = categories.filter(c => !c.parent_id);
   const showScroll = parentCategories.length > 6;
+
+  const collectionImages = useMemo(() => {
+    const map: Record<string, string> = {};
+    const usedImages = new Set<string>();
+
+    const collectDescendantIds = (rootId: string): string[] => {
+      const ids: string[] = [rootId];
+      const queue: string[] = [rootId];
+      while (queue.length > 0) {
+        const curr = queue.shift()!;
+        for (const c of categories) {
+          if (c.parent_id === curr && !ids.includes(c.id)) {
+            ids.push(c.id);
+            queue.push(c.id);
+          }
+        }
+      }
+      return ids;
+    };
+
+    for (const parent of parentCategories) {
+      if (parent.image_url) {
+        map[parent.id] = parent.image_url;
+        usedImages.add(parent.image_url);
+        continue;
+      }
+
+      const descendantIds = collectDescendantIds(parent.id);
+      const matchingProducts = products.filter((p) => {
+        const pCats = p.category_ids || (p.category_id ? [p.category_id] : []);
+        return pCats.some((cid) => descendantIds.includes(cid)) && Boolean(p.image);
+      });
+
+      const distinct = matchingProducts.find((p) => p.image && !usedImages.has(p.image));
+      const chosen = distinct?.image || matchingProducts[0]?.image;
+      if (chosen) {
+        map[parent.id] = chosen;
+        usedImages.add(chosen);
+      }
+    }
+
+    return map;
+  }, [categories, parentCategories, products]);
 
   const getCollectionHref = (cat: Category) => getCategoryHref(cat, categories);
 
@@ -842,9 +885,9 @@ export default function Navbar() {
             </div>
 
             {/* Aesthetic 2-Per-Row Category Grid */}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-2.5">
               {parentCategories.map((parent) => {
-                const subCats = categories.filter((c) => c.parent_id === parent.id);
+                const cardImage = collectionImages[parent.id];
                 return (
                   <div
                     key={parent.id}
@@ -854,32 +897,33 @@ export default function Navbar() {
                       triggerRouteProgress(target);
                       router.push(target);
                     }}
-                    className="bg-white border-2 border-black p-3.5 shadow-[3px_3px_0_0_#111111] hover:shadow-[5px_5px_0_0_#E63B2E] hover:border-black transition-all cursor-pointer flex flex-col justify-between group relative overflow-hidden min-h-[110px]"
+                    className="bg-white border-2 border-black shadow-[2px_2px_0_0_#111111] hover:shadow-[4px_4px_0_0_#E63B2E] hover:border-black transition-all cursor-pointer flex flex-col group relative overflow-hidden"
                   >
-                    {/* Top Accent Icon */}
-                    <div className="flex items-center justify-between mb-2">
-                      <div className="w-6 h-6 bg-[#FAF8F5] border border-black/20 flex items-center justify-center group-hover:bg-[#FFCB05] transition-colors">
-                        <LayoutGrid className="w-3.5 h-3.5 text-black" />
-                      </div>
-                      <span className="attiz-mono text-[9px] font-black text-[#E63B2E] uppercase">
-                        {subCats.length > 0 ? `${subCats.length} Styles` : 'Top Item'}
-                      </span>
+                    {/* Collection Image Preview */}
+                    <div className="relative w-full aspect-[5/4] bg-[#FAF8F5] border-b-2 border-black overflow-hidden">
+                      {cardImage ? (
+                        <SafeImage
+                          src={cardImage}
+                          alt={parent.name}
+                          fill
+                          sizes="(max-width: 768px) 45vw, 200px"
+                          showHoverEffect={false}
+                          className="object-cover object-top group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center">
+                          <LayoutGrid className="w-6 h-6 text-black/40" />
+                        </div>
+                      )}
                     </div>
 
-                    {/* Category Title & Info */}
-                    <div>
-                      <h3 className="attiz-mono text-sm font-black uppercase text-black group-hover:text-[#E63B2E] transition-colors leading-tight line-clamp-2">
+                    {/* Compact Title & Arrow Row */}
+                    <div className="px-2.5 py-1.5 flex items-center justify-between gap-1.5">
+                      <h3 className="attiz-mono text-[11px] font-black uppercase text-black group-hover:text-[#E63B2E] transition-colors leading-tight line-clamp-1">
                         {parent.name}
                       </h3>
-                    </div>
-
-                    {/* Bottom Action Footer */}
-                    <div className="pt-2 mt-2 border-t border-black/10 flex items-center justify-between">
-                      <span className="attiz-mono text-[9px] font-bold text-black/60 group-hover:text-black uppercase">
-                        Explore
-                      </span>
-                      <div className="w-5 h-5 bg-black text-[#FFCB05] group-hover:bg-[#E63B2E] group-hover:text-white flex items-center justify-center border border-black transition-colors">
-                        <ChevronRight className="w-3 h-3" />
+                      <div className="w-4 h-4 shrink-0 bg-black text-[#FFCB05] group-hover:bg-[#E63B2E] group-hover:text-white flex items-center justify-center transition-colors">
+                        <ChevronRight className="w-2.5 h-2.5" />
                       </div>
                     </div>
                   </div>

@@ -1,12 +1,14 @@
 'use client';
 
 import React, { useEffect } from 'react';
-import Image from 'next/image';
 import { useRouter, usePathname } from 'next/navigation';
-import { X, Plus, Minus, Trash2, ShoppingBag, ArrowRight, ShieldCheck, Truck, Loader2 } from 'lucide-react';
+import { X, Plus, Minus, Trash2, ShoppingBag, ArrowRight, ShieldCheck, Loader2 } from 'lucide-react';
 import { useCart } from '@/context/CartContext';
 import { useAuth } from '@/context/AuthContext';
 import { SafeImage } from '@/app/components/SafeImage';
+
+const DESKTOP_BREAKPOINT = 1024;
+const AUTO_CLOSE_PREFIXES = ['/checkout', '/cart', '/login', '/signup', '/admin'];
 
 export default function CartDrawer() {
   const { cartItems, isCartOpen, setIsCartOpen, clearBuyNow, updateQuantity, removeFromCart } = useCart();
@@ -15,26 +17,48 @@ export default function CartDrawer() {
   const pathname = usePathname();
   const [isNavigating, setIsNavigating] = React.useState(false);
 
-  // Prevent background body scroll when cart drawer is open
+  // Lock background scroll ONLY on mobile (< 1024px); on PC the page remains fully interactive
   useEffect(() => {
-    if (isCartOpen) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
+    const syncScrollLock = () => {
+      const isDesktop = typeof window !== 'undefined' && window.innerWidth >= DESKTOP_BREAKPOINT;
+      if (isCartOpen && !isDesktop) {
+        document.body.style.overflow = 'hidden';
+      } else {
+        document.body.style.overflow = '';
+      }
+    };
+
+    syncScrollLock();
+    if (!isCartOpen) {
       setIsNavigating(false);
     }
+
+    window.addEventListener('resize', syncScrollLock);
     return () => {
+      window.removeEventListener('resize', syncScrollLock);
       document.body.style.overflow = '';
     };
   }, [isCartOpen]);
 
-  // Close cart drawer automatically when route/pathname changes
+  // Allow closing with Escape key on desktop
   useEffect(() => {
-    setIsCartOpen(false);
-    setIsNavigating(false);
-  }, [pathname, setIsCartOpen]);
+    if (!isCartOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsCartOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isCartOpen, setIsCartOpen]);
 
-  if (!isCartOpen) return null;
+  // On mobile always close on navigation; on PC keep open while browsing catalog/products
+  useEffect(() => {
+    setIsNavigating(false);
+    const isDesktop = typeof window !== 'undefined' && window.innerWidth >= DESKTOP_BREAKPOINT;
+    const shouldAlwaysClose = AUTO_CLOSE_PREFIXES.some((prefix) => pathname?.startsWith(prefix));
+    if (!isDesktop || shouldAlwaysClose) {
+      setIsCartOpen(false);
+    }
+  }, [pathname, setIsCartOpen]);
 
   const subtotal = cartItems.reduce((sum, item) => sum + (Number(item.price) || 0) * item.quantity, 0);
 
@@ -49,22 +73,28 @@ export default function CartDrawer() {
     }
   };
 
-  const handleGoToCart = () => {
-    setIsCartOpen(false);
-    router.push('/cart');
-  };
-
   return (
-    <div className="fixed inset-0 z-[9980] overflow-hidden">
-      {/* Backdrop */}
+    <div
+      aria-hidden={!isCartOpen}
+      className="fixed inset-0 z-[9980] lg:z-[10000] overflow-hidden pointer-events-none"
+    >
+      {/* Backdrop — mobile/tablet only so PC users can keep browsing & clicking freely */}
       <div
-        className="absolute inset-0 bg-black/50 backdrop-blur-xs transition-opacity duration-300"
+        className={`absolute inset-0 bg-black/50 backdrop-blur-xs transition-opacity duration-300 lg:hidden ${
+          isCartOpen ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+        }`}
         onClick={() => setIsCartOpen(false)}
       />
 
-      <div className="absolute top-[56px] bottom-[56px] sm:top-0 sm:bottom-0 right-0 w-full sm:max-w-md flex">
-        <div className="w-full bg-white flex flex-col h-full border-l-2 border-black relative transition-all shadow-2xl">
-
+      {/* Side Drawer Panel */}
+      <div className="absolute top-[56px] bottom-[56px] sm:top-0 sm:bottom-0 right-0 w-full sm:max-w-[380px] xl:max-w-[400px] flex pointer-events-none">
+        <aside
+          role="dialog"
+          aria-label="Shopping Cart"
+          className={`w-full bg-white flex flex-col h-full border-l-2 border-black relative transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] shadow-2xl lg:shadow-none will-change-transform ${
+            isCartOpen ? 'translate-x-0 pointer-events-auto' : 'translate-x-full pointer-events-none'
+          }`}
+        >
           {/* Header */}
           <div className="px-6 py-4 border-b-2 border-black flex items-center justify-between bg-white text-black shrink-0">
             <div className="flex items-center space-x-2.5">
@@ -80,8 +110,9 @@ export default function CartDrawer() {
             </div>
 
             <button
+              type="button"
               onClick={() => setIsCartOpen(false)}
-              className="hidden sm:block text-black/85 hover:text-black p-1.5 transition-colors cursor-pointer border border-transparent hover:border-black rounded-none"
+              className="text-black/85 hover:text-black p-1.5 transition-colors cursor-pointer border border-transparent hover:border-black rounded-none"
               aria-label="Close cart"
             >
               <X className="w-5 h-5" />
@@ -100,6 +131,7 @@ export default function CartDrawer() {
                   Explore our latest catalog and discover premium streetwear styles.
                 </p>
                 <button
+                  type="button"
                   onClick={() => setIsCartOpen(false)}
                   className="py-3 px-6 border-2 border-black bg-black text-[#FFCB05] hover:bg-[#E63B2E] hover:text-white transition-all text-xs attiz-mono font-bold tracking-widest uppercase cursor-pointer"
                 >
@@ -128,6 +160,7 @@ export default function CartDrawer() {
                           {item.title}
                         </h4>
                         <button
+                          type="button"
                           onClick={() => removeFromCart(item.id, item.selectedSize)}
                           className="text-black/85 hover:text-[#E63B2E] transition-colors p-0.5 cursor-pointer"
                           title="Remove item"
@@ -159,6 +192,7 @@ export default function CartDrawer() {
                       {/* Quantity selector */}
                       <div className="flex items-center border border-black bg-white">
                         <button
+                          type="button"
                           onClick={() => updateQuantity(item.id, item.selectedSize, item.quantity - 1)}
                           className="p-1 px-2.5 text-black hover:bg-black/10 transition-colors cursor-pointer border-r border-black"
                           aria-label="Decrease quantity"
@@ -169,6 +203,7 @@ export default function CartDrawer() {
                           {item.quantity}
                         </span>
                         <button
+                          type="button"
                           onClick={() => updateQuantity(item.id, item.selectedSize, item.quantity + 1)}
                           className="p-1 px-2.5 text-black hover:bg-black/10 transition-colors cursor-pointer border-l border-black"
                           aria-label="Increase quantity"
@@ -187,7 +222,7 @@ export default function CartDrawer() {
             )}
           </div>
 
-          {/* Footer Area — Clean & Minimal */}
+          {/* Footer Area */}
           {cartItems.length > 0 && (
             <div className="p-4 border-t-2 border-black bg-[#FAF8F5] space-y-3 shrink-0">
               <div className="space-y-1.5 text-[11px] attiz-mono">
@@ -208,6 +243,7 @@ export default function CartDrawer() {
 
               {/* Action Button */}
               <button
+                type="button"
                 onClick={handleGoToCheckout}
                 disabled={isNavigating}
                 className="w-full py-3 px-4 border-2 border-black bg-black text-[#FFCB05] hover:bg-[#E63B2E] hover:text-white transition-all text-xs attiz-mono font-black tracking-widest uppercase flex items-center justify-center space-x-2 cursor-pointer shadow-[2px_2px_0_0_#000] disabled:opacity-80"
@@ -231,8 +267,7 @@ export default function CartDrawer() {
               </div>
             </div>
           )}
-
-        </div>
+        </aside>
       </div>
     </div>
   );
