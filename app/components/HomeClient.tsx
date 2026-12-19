@@ -8,8 +8,6 @@ import EditorialHero from '@/app/components/EditorialHero';
 import LookbookProductSlider from '@/app/components/LookbookProductSlider';
 import PickStyles from '@/app/components/PickStyles';
 import ProductGrid from '@/app/components/ProductGrid';
-import Newsletter from '@/app/components/Newsletter';
-import ValueProps from '@/app/components/ValueProps';
 import { useStore } from '@/context/StoreContext';
 import type { PublicCatalogSnapshot } from '@/lib/catalog';
 
@@ -40,8 +38,6 @@ export default function HomeClient({ initialCatalog }: HomeClientProps) {
         initialProducts={initialCatalog.products}
         initialCategories={initialCatalog.categories}
       />
-      <Newsletter />
-      <ValueProps />
     </div>
   );
 }

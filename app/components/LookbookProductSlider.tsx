@@ -65,7 +65,7 @@ export default function LookbookProductSlider({
     storeProducts.length > 0 || !initialLookbookSettings
       ? storeLookbookSettings
       : initialLookbookSettings;
-  const { addToCart } = useCart();
+  const { openQuickAdd } = useCart();
   const { isWishlisted, toggleWishlist, togglingIds } = useWishlist();
 
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -190,28 +190,7 @@ export default function LookbookProductSlider({
   const handleAddToCart = (e: React.MouseEvent, product: Product) => {
     e.preventDefault();
     e.stopPropagation();
-
-    const selectedSize = product.sizes ? product.sizes.split(',')[0].trim() : 'M';
-    const firstVariant = product.product_variants?.[0];
-    const itemGst = (product as any).gst_rate || firstVariant?.gst_rate || 0;
-    const taxablePrice = Math.max(0, (product.price || 0) * (1 - (product.discount || 0) / 100));
-    const finalPrice = Math.round(taxablePrice * (1 + itemGst / 100));
-
-    addToCart({
-      ...product,
-      variant_id: firstVariant?.id,
-      sku: firstVariant?.sku,
-      price: finalPrice,
-      discount: product.discount || 0,
-      original_mrp: product.price,
-      gst_rate: itemGst,
-      quantity: 1,
-      selectedSize,
-      selectedColor: firstVariant?.color || '',
-    } as any, true);
-
-    setAddedCardId(product.id);
-    setTimeout(() => setAddedCardId(null), 1500);
+    openQuickAdd(product);
   };
 
   let matchedLookbookCat: Category | undefined;

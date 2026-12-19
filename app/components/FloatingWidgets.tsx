@@ -3,9 +3,11 @@
 import React, { useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import { ArrowUp, PhoneCall } from 'lucide-react';
+import { useCart } from '@/context/CartContext';
 
 export default function FloatingWidgets() {
   const [isVisible, setIsVisible] = useState(false);
+  const { isCartOpen } = useCart();
   const pathname = usePathname();
   const isHomePage = pathname === '/';
   const isProductPage = pathname?.startsWith('/product/');
@@ -35,7 +37,11 @@ export default function FloatingWidgets() {
       </button>
 
       {isHomePage && (
-        <div className={`fixed ${mobileBottomClass} right-3.5 sm:right-6 z-40 flex flex-col space-y-3`}>
+        <div
+          className={`fixed ${mobileBottomClass} right-3.5 sm:right-6 z-40 flex flex-col space-y-3 transition-[right] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+            isCartOpen ? 'lg:right-[404px] xl:right-[424px]' : ''
+          }`}
+        >
           <button
             type="button"
             onClick={openWhatsApp}

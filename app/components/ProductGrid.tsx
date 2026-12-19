@@ -50,7 +50,7 @@ function ProductGridInner({
   initialCollectionId = null,
   useCollectionRoutes = false,
 }: ProductGridProps) {
-  const { addToCart } = useCart();
+  const { openQuickAdd } = useCart();
   const { products: storeProducts, categories: storeCategories, dbLoading, hydrateCoreCatalog } = useStore();
   const allProducts = storeProducts.length > 0 ? storeProducts : (initialProducts || []);
   const allCategories = storeCategories.length > 0 ? storeCategories : (initialCategories || []);
@@ -627,34 +627,23 @@ function ProductGridInner({
                 const finalPrice = Math.round(taxablePrice * (1 + itemGst / 100));
                 const mrpInclusiveGst = Math.round((product.price || 0) * (1 + itemGst / 100));
 
+                const targetColor = (product as any).selectedColorVariant || '';
+                const matchingColorVariants = (product.product_variants || []).filter((v) =>
+                  !targetColor || (v.color || '').toLowerCase() === targetColor.toLowerCase()
+                );
+                const totalVariantStock = matchingColorVariants.length > 0
+                  ? matchingColorVariants.reduce((sum, v) => sum + Number(v.stock ?? 0), 0)
+                  : product.product_variants?.length
+                    ? product.product_variants.reduce((sum, v) => sum + Number(v.stock ?? 0), 0)
+                    : Number(product.stock ?? 1);
+                const isCardSoldOut = totalVariantStock <= 0;
+
                 const handleQuickAdd = (e: React.MouseEvent) => {
                   e.preventDefault();
                   e.stopPropagation();
-
-                  const selectedSize = product.sizes ? product.sizes.split(',')[0].trim() : 'M';
-                  const targetColor = (product as any).selectedColorVariant || '';
-                  const targetVariant = product.product_variants?.find(v =>
-                    v.size === selectedSize &&
-                    (!targetColor || v.color.toLowerCase() === targetColor.toLowerCase())
-                  ) || product.product_variants?.[0];
-
-                  addToCart({
-                    ...product,
-                    variant_id: targetVariant?.id,
-                    sku: targetVariant?.sku,
-                    price: finalPrice,
-                    discount: product.discount || 0,
-                    original_mrp: product.price,
-                    gst_rate: itemGst,
-                    quantity: 1,
-                    selectedSize,
-                    selectedColor: targetColor || (targetVariant?.color) || '',
-                  } as any, !isMobile);
-
-                  if (isMobile) {
-                    setAddedCardId(cardKey);
-                    setTimeout(() => setAddedCardId(null), 1500);
-                  }
+                  if (isCardSoldOut) return;
+                  const baseProduct = allProducts.find((p) => p.id === product.id) || product;
+                  openQuickAdd(baseProduct, targetColor);
                 };
 
                 const queryColor = (product as any).selectedColorVariant
@@ -679,27 +668,16 @@ function ProductGridInner({
                         />
 
                         {/* Floating Discount / Stock Badges */}
-                        {(() => {
-                          const totalVariantStock = product.product_variants?.length
-                            ? product.product_variants.reduce((sum, v) => sum + Number(v.stock ?? 0), 0)
-                            : Number(product.stock ?? 1);
-                          if (totalVariantStock <= 0) {
-                            return (
-                              <div className="absolute top-2 left-2 sm:top-4 sm:left-4 z-20 bg-[#E63B2E] text-white px-1.5 py-0.5 sm:px-2.5 sm:py-1 attiz-mono text-[8px] sm:text-[9px] font-bold tracking-wider sm:tracking-widest uppercase">
-                                Sold Out
-                              </div>
-                            );
-                          }
-                          if (product.discount && product.discount > 0) {
-                            return (
-                              <div className="absolute top-2 left-2 sm:top-4 sm:left-4 z-20 bg-black text-white px-1.5 py-0.5 sm:px-2.5 sm:py-1 attiz-mono text-[8px] sm:text-[9px] font-bold tracking-wider sm:tracking-widest uppercase">
-                                <span className="inline sm:hidden">-{product.discount}%</span>
-                                <span className="hidden sm:inline">Save {product.discount}%</span>
-                              </div>
-                            );
-                          }
-                          return null;
-                        })()}
+                        {isCardSoldOut ? (
+                          <div className="absolute top-2 left-2 sm:top-4 sm:left-4 z-20 bg-[#E63B2E] text-white px-1.5 py-0.5 sm:px-2.5 sm:py-1 attiz-mono text-[8px] sm:text-[9px] font-bold tracking-wider sm:tracking-widest uppercase">
+                            Sold Out
+                          </div>
+                        ) : product.discount && product.discount > 0 ? (
+                          <div className="absolute top-2 left-2 sm:top-4 sm:left-4 z-20 bg-black text-white px-1.5 py-0.5 sm:px-2.5 sm:py-1 attiz-mono text-[8px] sm:text-[9px] font-bold tracking-wider sm:tracking-widest uppercase">
+                            <span className="inline sm:hidden">-{product.discount}%</span>
+                            <span className="hidden sm:inline">Save {product.discount}%</span>
+                          </div>
+                        ) : null}
 
                         {/* Wishlist Button Core */}
                         <button
@@ -711,15 +689,18 @@ function ProductGridInner({
                         </button>
 
                         {/* Quick Add Overlay System (Desktop) */}
-                        <div className="absolute inset-x-0 bottom-0 p-4 translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-out hidden lg:block z-20 bg-gradient-to-t from-black/60 to-transparent">
-                          <button
-                            onClick={handleQuickAdd}
-                            className="w-full py-3 bg-white hover:bg-black text-black hover:text-white attiz-mono text-[10px] font-bold tracking-[0.2em] flex items-center justify-center gap-2 cursor-pointer uppercase transition-all duration-300"
-                          >
-                            <ShoppingBag className="w-3.5 h-3.5" />
-                            <span>Quick Add +</span>
-                          </button>
-                        </div>
+                        {!isCardSoldOut && (
+                          <div className="absolute inset-x-0 bottom-0 p-4 translate-y-full group-hover:translate-y-0 transition-transform duration-300 ease-out hidden lg:block z-20 bg-gradient-to-t from-black/60 to-transparent">
+                            <button
+                              type="button"
+                              onClick={handleQuickAdd}
+                              className="w-full py-3 bg-white hover:bg-black text-black hover:text-white attiz-mono text-[10px] font-bold tracking-[0.2em] flex items-center justify-center gap-2 cursor-pointer uppercase transition-all duration-300"
+                            >
+                              <ShoppingBag className="w-3.5 h-3.5" />
+                              <span>Quick Add +</span>
+                            </button>
+                          </div>
+                        )}
                       </div>
 
                       {/* Metadata Content */}

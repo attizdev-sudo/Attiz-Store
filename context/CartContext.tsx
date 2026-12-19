@@ -2,16 +2,24 @@
 
 import React, { createContext, useState, useEffect, useContext } from 'react';
 import { useAuth } from './AuthContext';
-import type { CartItem, ShippingDetails } from '@/lib/types';
+import type { CartItem, Product, ShippingDetails } from '@/lib/types';
 
 export type { CartItem };
+
+export interface QuickAddState {
+  product: Product;
+  preferredColor?: string;
+}
 
 interface CartContextValue {
   cartItems: CartItem[];
   buyNowItem: CartItem | null;
   isCartOpen: boolean;
   isHydrated: boolean;
+  quickAddState: QuickAddState | null;
   setIsCartOpen: (open: boolean) => void;
+  openQuickAdd: (product: Product, preferredColor?: string) => void;
+  closeQuickAdd: () => void;
   addToCart: (product: CartItem, openDrawer?: boolean) => void;
   startBuyNow: (product: CartItem) => void;
   clearBuyNow: () => void;
@@ -30,6 +38,15 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [buyNowItem, setBuyNowItem] = useState<CartItem | null>(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isHydrated, setIsHydrated] = useState(false);
+  const [quickAddState, setQuickAddState] = useState<QuickAddState | null>(null);
+
+  const openQuickAdd = (product: Product, preferredColor?: string) => {
+    setQuickAddState({ product, preferredColor });
+  };
+
+  const closeQuickAdd = () => {
+    setQuickAddState(null);
+  };
 
   // Hydrate cart items and buyNow item from storage on mount
   useEffect(() => {
@@ -112,7 +129,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <CartContext.Provider value={{
-      cartItems, buyNowItem, isCartOpen, isHydrated, setIsCartOpen,
+      cartItems, buyNowItem, isCartOpen, isHydrated, quickAddState,
+      setIsCartOpen, openQuickAdd, closeQuickAdd,
       addToCart, startBuyNow, clearBuyNow, updateQuantity, removeFromCart, clearCart, checkout,
     }}>
       {children}

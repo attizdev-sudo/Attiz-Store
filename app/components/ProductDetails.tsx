@@ -60,7 +60,7 @@ function ProductDetailsInner({ initialProduct, initialRelatedProducts }: Product
   const router = useRouter();
   const searchParams = useSearchParams();
   const initialColorParam = searchParams.get('color');
-  const { addToCart, startBuyNow, setIsCartOpen } = useCart();
+  const { addToCart, startBuyNow, setIsCartOpen, openQuickAdd } = useCart();
   const { products, dbLoading } = useStore();
   const { isWishlisted: checkIsWishlisted, toggleWishlist } = useWishlist();
   const { user } = useAuth();
@@ -273,7 +273,7 @@ function ProductDetailsInner({ initialProduct, initialRelatedProducts }: Product
   useEffect(() => {
     setIsNavigatingBuyNow(false);
     setSelectionError(null);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: 'auto' });
     setActiveThumbIdx(0);
     setQuantity(1);
     const variants = product?.product_variants || [];
@@ -495,18 +495,19 @@ function ProductDetailsInner({ initialProduct, initialRelatedProducts }: Product
     }
   }, [selectedColor, thumbnails, activeThumbIdx]);
 
-  // Auto-scroll active thumbnail into view when activeThumbIdx changes
+  // Auto-scroll active thumbnail horizontally inside its container without scrolling the page
   useEffect(() => {
-    if (thumbnailScrollRef.current) {
-      const activeThumbElem = thumbnailScrollRef.current.children[activeThumbIdx] as HTMLElement;
-      if (activeThumbElem) {
-        activeThumbElem.scrollIntoView({
-          behavior: 'smooth',
-          block: 'nearest',
-          inline: 'center',
-        });
-      }
-    }
+    const container = thumbnailScrollRef.current;
+    if (!container) return;
+    const activeThumbElem = container.children[activeThumbIdx] as HTMLElement | undefined;
+    if (!activeThumbElem) return;
+
+    const targetLeft =
+      activeThumbElem.offsetLeft - container.clientWidth / 2 + activeThumbElem.clientWidth / 2;
+    container.scrollTo({
+      left: Math.max(0, targetLeft),
+      behavior: 'smooth',
+    });
   }, [activeThumbIdx]);
 
 
@@ -774,7 +775,7 @@ function ProductDetailsInner({ initialProduct, initialRelatedProducts }: Product
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] pt-2 pb-24 md:pb-12 px-4 sm:px-6 lg:px-8 relative overflow-x-hidden">
+    <div className="min-h-screen bg-[#FAF8F5] pt-4 sm:pt-6 lg:pt-8 pb-24 md:pb-12 px-4 sm:px-6 lg:px-8 relative overflow-x-hidden">
       {/* faint halftone dot texture, very subtle */}
       <div
         className="pointer-events-none fixed inset-0 opacity-[0.05] z-0"
@@ -783,13 +784,13 @@ function ProductDetailsInner({ initialProduct, initialRelatedProducts }: Product
 
       <div className="max-w-7xl mx-auto relative z-10">
 
-        {/* Hero: sized to fit the initial viewport so the gallery, key info, and CTAs are visible without scrolling */}
-        <div className="lg:min-h-[calc(100vh-6rem)] flex flex-col justify-center mb-16 lg:mb-24">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-16 items-center">
+        {/* Hero: aligned from top with responsive gallery sizing so top badges/controls never clip under the sticky navbar */}
+        <div className="mb-12 lg:mb-16">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-12 items-start">
 
             {/* Left: Card-slide Image Gallery */}
-            <div className="lg:col-span-6 flex flex-col items-center gap-5 px-2 md:px-8">
-              <div className="relative w-full max-w-[420px] aspect-3/4 max-h-[520px]">
+            <div className="lg:col-span-6 flex flex-col items-center gap-3.5 px-2 md:px-6">
+              <div className="relative w-full max-w-[380px] xl:max-w-[420px] aspect-3/4 max-h-[460px] xl:max-h-[510px]">
                 {thumbnails.map((thumb, idx) => {
                   const isFront = idx === activeThumbIdx;
                   return (
@@ -891,7 +892,7 @@ function ProductDetailsInner({ initialProduct, initialRelatedProducts }: Product
 
               {/* Small-sized product image thumbnails list per color */}
               {thumbnails.length > 1 && (
-                <div className="w-full max-w-[420px] pt-4 pb-1">
+                <div className="w-full max-w-[380px] xl:max-w-[420px] pt-2 pb-1">
                   <div
                     ref={thumbnailScrollRef}
                     className="flex items-center gap-3 overflow-x-auto py-2.5 px-1 scrollbar-thin justify-start"
@@ -1012,28 +1013,15 @@ function ProductDetailsInner({ initialProduct, initialRelatedProducts }: Product
               )}
 
               {/* Size Section with Scroll Ref & Highlight Indicator */}
-              <div ref={sizeSectionRef} className={`mb-4 transition-all duration-300 rounded-sm ${selectionError && !selectedSize ? 'p-2.5 border-2 border-[#E63B2E] bg-[#E63B2E]/5 shadow-[3px_3px_0_0_#E63B2E]' : ''}`}>
-                {/* Selection Notification Banner */}
-                {selectionError && (
-                  <div className="mb-3 p-3 bg-[#E63B2E] text-white border-2 border-black shadow-[3px_3px_0_0_#111111] attiz-mono text-xs font-bold tracking-wider uppercase flex items-center justify-between animate-fade-in">
-                    <div className="flex items-center space-x-2">
-                      <AlertTriangle className="w-4 h-4 text-[#FFCB05] shrink-0" />
-                      <span>{selectionError}</span>
-                    </div>
-                    <button onClick={() => setSelectionError(null)} className="text-white hover:text-[#FFCB05] cursor-pointer" aria-label="Close error warning">
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                )}
-
+              <div ref={sizeSectionRef} className={`mb-4 transition-all duration-300 rounded-sm ${selectionError ? 'p-3 border border-[#E63B2E]/45 bg-[#E63B2E]/[0.03]' : ''}`}>
                 {/* Sizes */}
                 {isCoupleProduct ? (
                   <div className="space-y-4">
                     {/* Men's Size Selection (His) */}
                     <div>
                       <div className="flex justify-between items-center mb-1.5">
-                        <span className={`attiz-mono text-[9.5px] font-bold tracking-widest uppercase ${selectionError && !mensSize ? 'text-[#E63B2E] font-black' : 'text-black/85'}`}>
-                          Men's Size (His) {selectionError && !mensSize && '(REQUIRED)'}
+                        <span className="attiz-mono text-[9.5px] font-bold tracking-widest uppercase text-black/85">
+                          Men's Size (His)
                         </span>
                         <button onClick={() => setIsSizeChartOpen(true)} className="attiz-mono text-[9px] font-bold text-[#E63B2E] hover:text-black tracking-wider underline uppercase cursor-pointer">Size Chart</button>
                       </div>
@@ -1050,9 +1038,7 @@ function ProductDetailsInner({ initialProduct, initialRelatedProducts }: Product
                               className={`w-10 h-9 border-2 attiz-mono text-[10px] font-bold tracking-wider transition-all ${
                                 isSelected
                                   ? 'border-black bg-black text-[#FFCB05] shadow-[3px_3px_0_0_#E63B2E] -translate-x-[1px] -translate-y-[1px]'
-                                  : selectionError && !mensSize
-                                    ? 'border-[#E63B2E] text-black bg-white hover:border-black cursor-pointer animate-pulse'
-                                    : 'border-black/70 text-black hover:border-black bg-white cursor-pointer'
+                                  : 'border-black/70 text-black hover:border-black bg-white cursor-pointer'
                               }`}
                             >
                               {sz}
@@ -1065,8 +1051,8 @@ function ProductDetailsInner({ initialProduct, initialRelatedProducts }: Product
                     {/* Women's Size Selection (Hers) */}
                     <div>
                       <div className="flex justify-between items-center mb-1.5">
-                        <span className={`attiz-mono text-[9.5px] font-bold tracking-widest uppercase ${selectionError && !womensSize ? 'text-[#E63B2E] font-black' : 'text-black/85'}`}>
-                          Women's Size (Hers) {selectionError && !womensSize && '(REQUIRED)'}
+                        <span className="attiz-mono text-[9.5px] font-bold tracking-widest uppercase text-black/85">
+                          Women's Size (Hers)
                         </span>
                       </div>
                       <div className="flex flex-wrap gap-2">
@@ -1082,9 +1068,7 @@ function ProductDetailsInner({ initialProduct, initialRelatedProducts }: Product
                               className={`w-10 h-9 border-2 attiz-mono text-[10px] font-bold tracking-wider transition-all ${
                                 isSelected
                                   ? 'border-black bg-black text-[#FFCB05] shadow-[3px_3px_0_0_#E63B2E] -translate-x-[1px] -translate-y-[1px]'
-                                  : selectionError && !womensSize
-                                    ? 'border-[#E63B2E] text-black bg-white hover:border-black cursor-pointer animate-pulse'
-                                    : 'border-black/70 text-black hover:border-black bg-white cursor-pointer'
+                                  : 'border-black/70 text-black hover:border-black bg-white cursor-pointer'
                               }`}
                             >
                               {sz}
@@ -1097,8 +1081,8 @@ function ProductDetailsInner({ initialProduct, initialRelatedProducts }: Product
                 ) : (
                   <div>
                     <div className="flex justify-between items-center mb-1.5">
-                      <span className={`attiz-mono text-[9.5px] font-bold tracking-widest uppercase ${selectionError && !selectedSize ? 'text-[#E63B2E] font-black' : 'text-black/85'}`}>
-                        Size Options {selectionError && !selectedSize && '(REQUIRED - PLEASE SELECT A SIZE)'}
+                      <span className="attiz-mono text-[9.5px] font-bold tracking-widest uppercase text-black/85">
+                        Size Options
                       </span>
                       <button onClick={() => setIsSizeChartOpen(true)} className="attiz-mono text-[9px] font-bold text-[#E63B2E] hover:text-black tracking-wider underline uppercase cursor-pointer">Size Chart</button>
                     </div>
@@ -1118,9 +1102,7 @@ function ProductDetailsInner({ initialProduct, initialRelatedProducts }: Product
                               ? 'border-black/15 text-black/25 bg-black/[0.02] cursor-not-allowed line-through'
                               : isSelected
                                 ? 'border-black bg-black text-[#FFCB05] shadow-[3px_3px_0_0_#E63B2E] -translate-x-[1px] -translate-y-[1px]'
-                                : selectionError && !selectedSize
-                                  ? 'border-[#E63B2E] text-black bg-white hover:border-black cursor-pointer animate-pulse'
-                                  : 'border-black/70 text-black hover:border-black bg-white cursor-pointer'
+                                : 'border-black/70 text-black hover:border-black bg-white cursor-pointer'
                               }`}
                           >
                             {sz}
@@ -1128,6 +1110,23 @@ function ProductDetailsInner({ initialProduct, initialRelatedProducts }: Product
                         );
                       })}
                     </div>
+                  </div>
+                )}
+
+                {selectionError && (
+                  <div className="mt-2.5 flex items-center justify-between gap-2 text-[#E63B2E] attiz-mono text-[10.5px] font-medium tracking-wide">
+                    <div className="flex items-center gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{selectionError}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectionError(null)}
+                      className="text-black/45 hover:text-black cursor-pointer transition-colors"
+                      aria-label="Dismiss size selection prompt"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 )}
               </div>
@@ -1370,23 +1369,7 @@ function ProductDetailsInner({ initialProduct, initialRelatedProducts }: Product
                 const handleQuickAdd = (e: React.MouseEvent) => {
                   e.preventDefault();
                   e.stopPropagation();
-                  const selectedSize = prod.sizes ? prod.sizes.split(',')[0].trim() : 'M';
-                  const targetVariant =
-                    prod.product_variants?.find((v) => v.size === selectedSize) ||
-                    prod.product_variants?.[0];
-                  addToCart({
-                    ...prod,
-                    product_id: prod.id,
-                    variant_id: targetVariant?.id,
-                    sku: targetVariant?.sku,
-                    price: finalPrice,
-                    discount: prod.discount || 0,
-                    original_mrp: prod.price,
-                    gst_rate: prodGst,
-                    quantity: 1,
-                    selectedSize,
-                    selectedColor: targetVariant?.color || '',
-                  } as any, !isMobile);
+                  openQuickAdd(prod);
                 };
 
                 return (

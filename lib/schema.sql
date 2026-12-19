@@ -294,3 +294,9 @@ CREATE TABLE public.shipping_settings (
   updated_at timestamp with time zone DEFAULT now(),
   CONSTRAINT shipping_settings_pkey PRIMARY KEY (id)
 );
+CREATE TABLE public.newsletter_subscribers (
+  id uuid NOT NULL DEFAULT gen_random_uuid(),
+  email text NOT NULL UNIQUE,
+  subscribed_at timestamp with time zone DEFAULT now(),
+  CONSTRAINT newsletter_subscribers_pkey PRIMARY KEY (id)
+);
