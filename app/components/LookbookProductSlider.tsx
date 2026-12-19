@@ -360,9 +360,9 @@ export default function LookbookProductSlider({
                     {/* Metadata Content */}
                     <div className="pt-2.5 sm:pt-5 flex flex-col justify-between grow">
                       <div>
-                        <h4 className="attiz-body text-[12px] sm:text-[14px] font-medium text-black/90 group-hover:text-black transition-colors line-clamp-1 sm:line-clamp-2 leading-snug">
+                        <h3 className="attiz-body text-[12px] sm:text-[14px] font-medium text-black/90 group-hover:text-black transition-colors line-clamp-1 sm:line-clamp-2 leading-snug">
                           {product.title}
-                        </h4>
+                        </h3>
                       </div>
 
                       <div className="flex items-baseline justify-between mt-1.5 sm:mt-3 pt-1.5 sm:pt-2 border-t border-black/5">

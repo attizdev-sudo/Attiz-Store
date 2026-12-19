@@ -229,3 +229,173 @@ export async function sendPasswordResetEmail(
     throw new Error(`Resend API error: ${JSON.stringify(error)}`);
   }
 }
+
+export interface NewOrderNotificationPayload {
+  orderId: string;
+  orderNumber: string;
+  customerName: string;
+  customerEmail?: string;
+  customerPhone: string;
+  shippingAddress: string;
+  paymentMode: string;
+  paidAmount: number;
+  totalPrice: number;
+  subtotal: number;
+  discount: number;
+  tax: number;
+  shippingProvider?: string;
+  items: Array<{
+    title: string;
+    size?: string | null;
+    color?: string | null;
+    sku?: string | null;
+    quantity: number;
+    unitPrice: number;
+    subtotal: number;
+  }>;
+}
+
+export async function sendNewOrderNotificationEmail(
+  payload: NewOrderNotificationPayload
+): Promise<void> {
+  if (!process.env.RESEND_API_KEY) {
+    console.warn('RESEND_API_KEY not configured — skipping team@attiz.in order notification.');
+    return;
+  }
+
+  const recipient = process.env.ORDER_NOTIFICATION_EMAIL || 'team@attiz.in';
+  const resend = new Resend(process.env.RESEND_API_KEY);
+  const adminUrl = `${APP_URL()}/admin`;
+  const year = new Date().getFullYear();
+
+  const itemsRows = payload.items
+    .map((item) => {
+      const variantLabel = [item.size ? `Size: ${escapeHtml(item.size)}` : '', item.color ? `Color: ${escapeHtml(item.color)}` : '']
+        .filter(Boolean)
+        .join(' · ');
+      const skuLine = item.sku ? `<div style="font-size:10px;color:#777;">SKU: ${escapeHtml(item.sku)}</div>` : '';
+      return `<tr>
+        <td style="padding:10px 8px;border-bottom:1px solid #eee;font-size:12px;color:#111;">
+          <strong>${escapeHtml(item.title)}</strong>
+          ${variantLabel ? `<div style="font-size:11px;color:#555;">${variantLabel}</div>` : ''}
+          ${skuLine}
+        </td>
+        <td align="center" style="padding:10px 8px;border-bottom:1px solid #eee;font-size:12px;color:#111;">${item.quantity}</td>
+        <td align="right" style="padding:10px 8px;border-bottom:1px solid #eee;font-size:12px;color:#111;">₹${Math.round(item.subtotal).toLocaleString('en-IN')}</td>
+      </tr>`;
+    })
+    .join('');
+
+  const balanceDue = Math.max(0, Math.round(payload.totalPrice - payload.paidAmount));
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>New Order #${escapeHtml(payload.orderNumber)}</title>
+</head>
+<body style="margin:0;padding:0;background:#FAF8F5;font-family:Arial,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#FAF8F5;padding:32px 16px;">
+    <tr>
+      <td align="center">
+        <table width="580" cellpadding="0" cellspacing="0" style="background:#ffffff;border:3px solid #111111;box-shadow:8px 8px 0 0 #111111;max-width:580px;width:100%;">
+          <tr>
+            <td style="background:#111111;padding:18px 24px;">
+              <table width="100%" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td style="color:#FFCB05;font-size:20px;font-weight:900;letter-spacing:0.18em;text-transform:uppercase;">
+                    ATTIZ
+                  </td>
+                  <td align="right">
+                    <span style="background:#FFCB05;color:#111111;font-size:9px;font-weight:800;letter-spacing:0.18em;text-transform:uppercase;padding:4px 10px;display:inline-block;">
+                      NEW ORDER RECEIVED
+                    </span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:28px 24px;">
+              <h1 style="font-size:20px;font-weight:900;color:#111111;margin:0 0 6px 0;text-transform:uppercase;">
+                Order #${escapeHtml(payload.orderNumber)}
+              </h1>
+              <p style="font-size:12px;color:#555555;margin:0 0 20px 0;">
+                Payment: <strong>${escapeHtml(payload.paymentMode)}</strong> · Paid: <strong>₹${Math.round(payload.paidAmount).toLocaleString('en-IN')}</strong>${balanceDue > 0 ? ` · COD Due: <strong>₹${balanceDue.toLocaleString('en-IN')}</strong>` : ''}
+              </p>
+
+              <table width="100%" cellpadding="0" cellspacing="0" style="background:#FAF8F5;border:1px solid #ddd;padding:12px;margin-bottom:20px;">
+                <tr>
+                  <td style="padding:12px;font-size:12px;color:#222;line-height:1.6;">
+                    <div style="font-size:10px;font-weight:800;letter-spacing:0.15em;text-transform:uppercase;color:#777;margin-bottom:4px;">Customer &amp; Shipping</div>
+                    <strong>${escapeHtml(payload.customerName)}</strong><br/>
+                    Phone: ${escapeHtml(payload.customerPhone)}${payload.customerEmail ? ` · Email: ${escapeHtml(payload.customerEmail)}` : ''}<br/>
+                    ${escapeHtml(payload.shippingAddress)}
+                  </td>
+                </tr>
+              </table>
+
+              <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:18px;border-collapse:collapse;">
+                <thead>
+                  <tr style="background:#111111;color:#FFCB05;font-size:10px;text-transform:uppercase;letter-spacing:0.12em;">
+                    <th align="left" style="padding:8px;">Item</th>
+                    <th align="center" style="padding:8px;">Qty</th>
+                    <th align="right" style="padding:8px;">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${itemsRows}
+                </tbody>
+              </table>
+
+              <table width="100%" cellpadding="0" cellspacing="0" style="font-size:12px;color:#222;margin-bottom:24px;">
+                <tr>
+                  <td style="padding:3px 0;color:#666;">Subtotal</td>
+                  <td align="right" style="padding:3px 0;">₹${Math.round(payload.subtotal).toLocaleString('en-IN')}</td>
+                </tr>
+                ${payload.discount > 0 ? `<tr><td style="padding:3px 0;color:#666;">Discount</td><td align="right" style="padding:3px 0;color:#E63B2E;">-₹${Math.round(payload.discount).toLocaleString('en-IN')}</td></tr>` : ''}
+                ${payload.tax > 0 ? `<tr><td style="padding:3px 0;color:#666;">Tax (GST)</td><td align="right" style="padding:3px 0;">₹${Math.round(payload.tax).toLocaleString('en-IN')}</td></tr>` : ''}
+                <tr>
+                  <td style="padding:8px 0 0 0;border-top:2px solid #111;font-weight:900;font-size:14px;">Total Order Value</td>
+                  <td align="right" style="padding:8px 0 0 0;border-top:2px solid #111;font-weight:900;font-size:14px;">₹${Math.round(payload.totalPrice).toLocaleString('en-IN')}</td>
+                </tr>
+              </table>
+
+              <table cellpadding="0" cellspacing="0">
+                <tr>
+                  <td>
+                    <a href="${escapeHtml(adminUrl)}"
+                       style="display:inline-block;background:#111111;color:#FFCB05;font-size:11px;font-weight:800;letter-spacing:0.18em;text-transform:uppercase;text-decoration:none;padding:12px 24px;border:2px solid #111111;">
+                      VIEW IN ADMIN PANEL
+                    </a>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+          <tr>
+            <td style="background:#F5F5F5;border-top:1px solid #E5E5E5;padding:12px 24px;text-align:center;">
+              <p style="font-size:10px;color:#999999;margin:0;letter-spacing:0.1em;text-transform:uppercase;">
+                &copy; ${year} ATTIZ · Order ID: ${escapeHtml(payload.orderId)}
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  const { error } = await resend.emails.send({
+    from: `ATTIZ Orders <${FROM_EMAIL()}>`,
+    to: recipient,
+    subject: `New Order #${payload.orderNumber} — ₹${Math.round(payload.totalPrice).toLocaleString('en-IN')} (${payload.customerName})`,
+    html,
+  });
+
+  if (error) {
+    throw new Error(`Resend API error: ${JSON.stringify(error)}`);
+  }
+}

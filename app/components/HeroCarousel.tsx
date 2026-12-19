@@ -119,13 +119,14 @@ export default function HeroCarousel({ initialBanners }: { initialBanners?: Bann
               className={`absolute inset-0 w-full h-full transition-all duration-1000 ease-[cubic-bezier(0.16,1,0.3,1)] ${isActive ? 'opacity-100 z-10 scale-100' : 'opacity-0 z-0 scale-95 pointer-events-none'
                 }`}
             >
-              <div className="relative w-full h-full select-none bg-black overflow-hidden group">
+              <div className="relative w-full h-full select-none bg-[#FAF8F5] overflow-hidden group">
                 {/* Banner Background Image with Smooth Subtle Scale/Ken Burns Motion */}
                 {loadedIndices.includes(idx) && (
                   <Image
                     src={slideImage}
                     alt={mainTitle || 'ATTIZ Hero Banner'}
                     fill
+                    fetchPriority={idx === 0 ? 'high' : 'auto'}
                     className={`object-cover object-center transition-transform duration-[8000ms] ease-out ${isActive ? 'scale-105' : 'scale-100'
                       }`}
                     sizes="100vw"
@@ -234,15 +235,21 @@ export default function HeroCarousel({ initialBanners }: { initialBanners?: Bann
             <ChevronRight className="w-5 h-5 sm:w-6 sm:h-6 group-hover:translate-x-0.5 transition-transform duration-300" />
           </button>
 
-          <div className="absolute bottom-2 sm:bottom-6 left-1/2 -translate-x-1/2 z-20 flex space-x-1.5 sm:space-x-2.5 bg-black/35 px-2 py-1 sm:px-3 sm:py-2 rounded-full backdrop-blur-xs">
+          <div className="absolute bottom-2 sm:bottom-6 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1 bg-black/45 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full backdrop-blur-xs">
             {slides.map((_, idx) => (
               <button
                 key={idx}
+                type="button"
                 onClick={() => setCurrentSlide(idx)}
                 aria-label={`Go to banner slide ${idx + 1}`}
-                className={`w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full transition-all duration-300 ${idx === currentSlide ? 'bg-white scale-125' : 'bg-white/40 hover:bg-white/70'
+                className="p-2 flex items-center justify-center cursor-pointer"
+              >
+                <span
+                  className={`block w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full transition-all duration-300 ${
+                    idx === currentSlide ? 'bg-white scale-125' : 'bg-white/50 hover:bg-white/80'
                   }`}
-              />
+                />
+              </button>
             ))}
           </div>
         </>

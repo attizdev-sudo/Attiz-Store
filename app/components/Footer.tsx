@@ -156,7 +156,7 @@ export default function Footer() {
                   className="object-contain"
                 />
               </Link>
-              <span className="attiz-mono text-[9px] tracking-[0.25em] text-[#FAF8F5]/50 uppercase block mt-1.5">
+              <span className="attiz-mono text-[9px] tracking-[0.25em] text-[#FAF8F5]/75 uppercase block mt-1.5">
                 Tiruppur · Heavy-GSM Streetwear
               </span>
             </div>
@@ -259,7 +259,7 @@ export default function Footer() {
 
           {/* Col 2: Collections */}
           <div className="col-span-1 lg:col-span-2 lg:px-6 lg:border-r lg:border-white/10">
-            <h2 className="attiz-mono text-[10px] font-bold tracking-[0.2em] text-[#FAF8F5]/55 uppercase pb-2.5 mb-3 border-b border-white/10">
+            <h2 className="attiz-mono text-[10px] font-bold tracking-[0.2em] text-[#FAF8F5]/75 uppercase pb-2.5 mb-3 border-b border-white/10">
               Collections
             </h2>
             <ul className="space-y-2">
@@ -278,7 +278,7 @@ export default function Footer() {
 
           {/* Col 3: Quick Links */}
           <div className="col-span-1 lg:col-span-2 lg:px-6 lg:border-r lg:border-white/10">
-            <h2 className="attiz-mono text-[10px] font-bold tracking-[0.2em] text-[#FAF8F5]/55 uppercase pb-2.5 mb-3 border-b border-white/10">
+            <h2 className="attiz-mono text-[10px] font-bold tracking-[0.2em] text-[#FAF8F5]/75 uppercase pb-2.5 mb-3 border-b border-white/10">
               Quick Links
             </h2>
             <ul className="space-y-2">
@@ -297,7 +297,7 @@ export default function Footer() {
 
           {/* Col 4: Help */}
           <div className="col-span-1 lg:col-span-2 lg:px-6 lg:border-r lg:border-white/10">
-            <h2 className="attiz-mono text-[10px] font-bold tracking-[0.2em] text-[#FAF8F5]/55 uppercase pb-2.5 mb-3 border-b border-white/10">
+            <h2 className="attiz-mono text-[10px] font-bold tracking-[0.2em] text-[#FAF8F5]/75 uppercase pb-2.5 mb-3 border-b border-white/10">
               Help
             </h2>
             <ul className="space-y-2">
@@ -317,7 +317,7 @@ export default function Footer() {
           {/* Col 5: Support & Return Address */}
           <div className="col-span-1 md:col-span-1 lg:col-span-2 lg:pl-6 space-y-4">
             <div>
-              <h2 className="attiz-mono text-[10px] font-bold tracking-[0.2em] text-[#FAF8F5]/55 uppercase pb-2.5 mb-3 border-b border-white/10">
+              <h2 className="attiz-mono text-[10px] font-bold tracking-[0.2em] text-[#FAF8F5]/75 uppercase pb-2.5 mb-3 border-b border-white/10">
                 Support
               </h2>
               <div className="space-y-1.5 attiz-body text-xs text-[#FAF8F5]/85">
@@ -338,7 +338,7 @@ export default function Footer() {
             </div>
 
             <div className="pt-2 border-t border-white/10">
-              <span className="attiz-mono text-[9px] font-bold tracking-[0.2em] text-[#FAF8F5]/50 uppercase block mb-1.5">
+              <span className="attiz-mono text-[9px] font-bold tracking-[0.2em] text-[#FAF8F5]/75 uppercase block mb-1.5">
                 Studio / Return Address
               </span>
               <p className="attiz-body text-[11px] text-[#FAF8F5]/65 leading-relaxed font-light">
@@ -352,7 +352,7 @@ export default function Footer() {
       {/* Bottom Copyright & Payment Strip */}
       <div className="border-t border-white/10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row items-center justify-between gap-3">
-          <p className="attiz-mono text-[10px] tracking-[0.18em] text-[#FAF8F5]/55 uppercase text-center sm:text-left">
+          <p className="attiz-mono text-[10px] tracking-[0.18em] text-[#FAF8F5]/75 uppercase text-center sm:text-left">
             © 2026 ATTIZ®. All rights reserved.
           </p>
 
